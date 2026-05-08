@@ -1,0 +1,304 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue",
+    Arial, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+body {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* ---------- スプラッシュ ---------- */
+
+.splash {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2rem;
+  padding: 2rem;
+  text-align: center;
+  background: #000;
+  z-index: 10;
+}
+
+.splash h1 {
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
+.splash-desc {
+  color: #aaa;
+  line-height: 1.6;
+  font-size: 0.95rem;
+}
+
+.splash-notice {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0.5rem;
+  max-width: 24rem;
+  text-align: left;
+  color: #888;
+  font-size: 0.78rem;
+  line-height: 1.7;
+}
+
+.splash-notice li::before {
+  content: "・";
+}
+
+.start-btn {
+  background: #fff;
+  color: #000;
+  border: none;
+  border-radius: 999px;
+  padding: 0.9rem 2.4rem;
+  font-size: 1.1rem;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 0.5rem;
+}
+
+.start-btn:active {
+  background: #ddd;
+}
+
+.splash-hint {
+  color: #666;
+  font-size: 0.8rem;
+  margin-top: 0.5rem;
+}
+
+.splash-error {
+  color: #ff5050;
+  font-size: 0.85rem;
+  margin-top: 1rem;
+  max-width: 24rem;
+  line-height: 1.5;
+}
+
+/* ---------- アプリ全体 ---------- */
+
+.app {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.4rem;
+}
+
+/* ---------- M5 パネル（左） ---------- */
+
+.m5-panel {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+  min-height: 0;
+}
+
+.hud {
+  position: relative;
+  background: #000;
+  border: 1px solid #222;
+  border-radius: 6px;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.hud canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- 画面右端のフローティングボタン ---------- */
+
+.floating-buttons {
+  position: fixed;
+  top: 50%;
+  right: max(8px, env(safe-area-inset-right));
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 100;
+}
+
+.hud-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  border: 1px solid #555;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: 1.1rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.hud-btn:active {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.canvas-wrap {
+  background: #000;
+  border: 1px solid #222;
+  border-radius: 6px;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.canvas-wrap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.m5-wind-bar {
+  background: #000;
+  border: 1px solid #222;
+  border-radius: 6px;
+  padding: 0.3rem 0.7rem;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  min-height: 0;
+  flex-wrap: nowrap;
+}
+
+.wind-dir {
+  font-size: clamp(1.2rem, 4vw, 1.8rem);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.wind-spd {
+  font-size: clamp(0.9rem, 2.6vw, 1.2rem);
+  font-weight: 500;
+  color: #ccc;
+  white-space: nowrap;
+}
+
+.altitude {
+  font-size: clamp(0.8rem, 2.2vw, 1rem);
+  font-weight: 500;
+  color: #88BBFF;
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+.m5-info {
+  background: #000;
+  border: 1px solid #222;
+  border-radius: 6px;
+  padding: 0.4rem 0.7rem;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-height: 0;
+}
+
+.location {
+  font-size: clamp(0.85rem, 2.4vw, 1.1rem);
+  font-weight: 500;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.updated {
+  font-size: clamp(0.7rem, 1.8vw, 0.85rem);
+  color: #888;
+  white-space: nowrap;
+}
+
+/* ---------- PFD キャンバス ---------- */
+
+.pfd-canvas {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  left: env(safe-area-inset-left, 0px);
+  width: calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  height: calc(100% - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  background: #1C1C1E;
+  /* ボタン群は上に重なる (z-index: 100) のでこのキャンバスは z-index 1 */
+  z-index: 1;
+}
+
+/* ---------- ゲージパネル（中央 / 右） ---------- */
+
+.gauge-panel {
+  background: #000;
+  border: 1px solid #222;
+  border-radius: 6px;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+}
+
+.gauge-panel canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- 横向き: 3 列 ---------- */
+
+@media (orientation: landscape) {
+  .app {
+    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-rows: 1fr;
+    /* 右端ボタン分のマージン */
+    padding-right: 56px;
+  }
+  .m5-panel {
+    grid-template-rows: 18% auto minmax(0, 1fr) auto;
+  }
+}
+
+/* ---------- 縦向き: 上 M5 / 下 ロール+ピッチ 横並び ---------- */
+
+@media (orientation: portrait) {
+  .app {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: minmax(0, 2fr) minmax(0, 1fr);
+    /* 右端ボタン分のマージン */
+    padding-right: 56px;
+  }
+  .m5-panel {
+    grid-column: 1 / -1;
+    grid-template-rows: 14% auto minmax(0, 1fr) auto;
+  }
+}
