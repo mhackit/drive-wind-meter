@@ -134,15 +134,6 @@ export function drawClinoGauge(canvas, value, opts) {
   const cx = w / 2;
   const cy = top + (h - top) / 2;
 
-  // 放射グラデーション（オレンジグロー）
-  const grd = ctx.createRadialGradient(cx, cy, radius * 0.1, cx, cy, radius * 0.85);
-  grd.addColorStop(0, "rgba(155, 55, 5, 0.55)");
-  grd.addColorStop(1, "rgba(15, 4, 0, 0)");
-  ctx.fillStyle = grd;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.fill();
-
   // 外周リング
   ctx.lineCap = "butt";
   ctx.strokeStyle = "#333";
@@ -203,7 +194,8 @@ export function drawClinoGauge(canvas, value, opts) {
   ctx.rotate((drawDeg * Math.PI) / 180);
 
   const lineHalf = radius * 0.6;
-  const groundY = radius * 0.17;
+  // 最大まで傾けても、車体が目盛りの数字に重ならない位置と大きさにする
+  const groundY = radius * (viewType === "pitch" ? 0.2 : 0.25);
   ctx.strokeStyle = "#FF6600";
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -212,9 +204,9 @@ export function drawClinoGauge(canvas, value, opts) {
   ctx.stroke();
 
   if (viewType === "pitch") {
-    drawCarSide(ctx, 0, groundY, (radius * 1.02) / 3890);
+    drawCarSide(ctx, 0, groundY, (radius * 1.06) / 3890);
   } else {
-    drawCarRear(ctx, 0, groundY, (radius * 0.62) / 1645);
+    drawCarRear(ctx, 0, groundY, (radius * 0.66) / 1645);
   }
   ctx.restore();
 
@@ -247,15 +239,19 @@ export function drawClinoGauge(canvas, value, opts) {
 // ---------- 5ドアSUV の車体 ----------
 //
 // 実寸 (mm) で座標を持ち、scale (px/mm) を掛けて描く。
-// 全長 3890 (スペアタイヤ込み) / 全幅 1645 / 全高 1725 / ホイールベース 2590
+// 全長 3890 (スペアタイヤ込み) / 全幅 1645 / 全高 1725 / ホイールベース 2590。
+// 各部の位置は実車の写真から測った比率に合わせている
 
+const ROOF_BOX = true; // ルーフボックスとベースキャリアを描くか
 const BODY_LINE = "#D8D8D8";
-const BODY_FILL = "#16181A";
-const GLASS_FILL = "#33424D";
-const TIRE_FILL = "#050505";
+const BODY_FILL = "#7E868C";
+const GLASS_FILL = "#24313A";
+const TRIM = { fill: "#1D1F22", stroke: "#8A9096", width: 1 }; // 黒い樹脂部品と屋根
+const TIRE = { fill: "#0A0A0A", stroke: "#8A9096", width: 1 };
+const LAMP = { fill: "#D23A3A", stroke: null };
 
 // 原点からの mm 座標で多角形を描く。y は上向きを正とする
-function polygon(ctx, ox, oy, s, points, { fill, stroke = BODY_LINE, width = 1.5 } = {}) {
+function polygon(ctx, ox, oy, s, points, { fill, stroke = BODY_LINE, width = 1.3 } = {}) {
   ctx.beginPath();
   points.forEach(([x, y], i) => {
     if (i === 0) ctx.moveTo(ox + x * s, oy - y * s);
@@ -274,11 +270,16 @@ function polygon(ctx, ox, oy, s, points, { fill, stroke = BODY_LINE, width = 1.5
   }
 }
 
-function box(x1, y1, x2, y2) {
-  return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]];
+// 角を c だけ落とした矩形。c = 0 なら普通の矩形
+function box(x1, y1, x2, y2, c = 0) {
+  if (!c) return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]];
+  return [
+    [x1 + c, y1], [x2 - c, y1], [x2, y1 + c], [x2, y2 - c],
+    [x2 - c, y2], [x1 + c, y2], [x1, y2 - c], [x1, y1 + c],
+  ];
 }
 
-function disc(ctx, x, y, r, { fill, stroke = BODY_LINE, width = 1.5 } = {}) {
+function disc(ctx, x, y, r, { fill, stroke = BODY_LINE, width = 1.3 } = {}) {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   if (fill) {
@@ -295,54 +296,93 @@ function disc(ctx, x, y, r, { fill, stroke = BODY_LINE, width = 1.5 } = {}) {
 // 側面図（右が前）。(ox, oy) は車体中央の接地点
 function drawCarSide(ctx, ox, oy, s) {
   const p = (pts, o) => polygon(ctx, ox, oy, s, pts, o);
-  const glass = { fill: GLASS_FILL, width: 1 };
+  const glass = { fill: GLASS_FILL, stroke: "#111", width: 1 };
 
+  if (ROOF_BOX) {
+    for (const x of [-355, -1095]) p(box(x - 60, 1700, x + 60, 1800), TRIM);
+    p([[-1550, 1780], [240, 1780], [296, 1880], [-1603, 1880]], TRIM);
+    p([[-1585, 1880], [278, 1880], [250, 1980], [175, 2060], [-1480, 2060], [-1560, 1980]], TRIM);
+  }
   // スペアタイヤ
-  p(box(-1945, 560, -1720, 1260), { fill: TIRE_FILL });
+  p(box(-1955, 640, -1780, 1330, 40), TIRE);
   // 車体
   p([
-    [-1720, 420], [-1720, 1080], [-1680, 1700], [560, 1725], [840, 1140],
-    [1800, 1070], [1860, 960], [1860, 640], [1945, 620], [1945, 420],
+    [-1775, 420], [-1775, 1100], [-1740, 1690], [500, 1690], [860, 1210],
+    [1790, 1110], [1845, 1040], [1845, 420],
   ], { fill: BODY_FILL });
+  // 黒い屋根
+  p([[-1740, 1660], [-1725, 1725], [450, 1730], [530, 1660]], TRIM);
   // 窓（後ろから クォーター / 後席 / 前席）
-  p([[-1590, 1130], [-1555, 1570], [-960, 1580], [-960, 1130]], glass);
-  p([[-860, 1130], [-860, 1580], [-180, 1590], [-180, 1130]], glass);
-  p([[-90, 1130], [-90, 1590], [480, 1595], [690, 1130]], glass);
+  p(box(-1610, 1190, -1340, 1580, 50), glass);
+  p(box(-1156, 1190, -486, 1580, 40), glass);
+  p([[-282, 1190], [-282, 1580], [400, 1580], [560, 1330], [560, 1190]], glass);
   // ドアの分割線
-  ctx.strokeStyle = "#777";
+  ctx.strokeStyle = "#3A3F43";
   ctx.lineWidth = 1;
   ctx.beginPath();
-  for (const x of [-910, -135, 740]) {
-    ctx.moveTo(ox + x * s, oy - 1080 * s);
-    ctx.lineTo(ox + x * s, oy - 480 * s);
+  for (const [x, top] of [[-1255, 1640], [-387, 1640], [703, 1190]]) {
+    ctx.moveTo(ox + x * s, oy - top * s);
+    ctx.lineTo(ox + x * s, oy - 440 * s);
   }
   ctx.stroke();
-  // ホイールアーチとタイヤ
-  for (const x of [-1240, 1350]) {
-    p([[x - 470, 420], [x - 330, 820], [x + 330, 820], [x + 470, 420]], { fill: "#000", width: 1 });
-    disc(ctx, ox + x * s, oy - 345 * s, 345 * s, { fill: TIRE_FILL, width: 2 });
-    disc(ctx, ox + x * s, oy - 345 * s, 165 * s, { width: 1 });
+  // サイドシル、前後バンパー、グリル、ドアミラー
+  p(box(-900, 340, 820, 440), TRIM);
+  p([[1600, 420], [1600, 720], [1945, 720], [1945, 520], [1870, 400]], TRIM);
+  p(box(-1860, 400, -1600, 670), TRIM);
+  p(box(1755, 770, 1850, 1030), TRIM);
+  p(box(400, 1090, 590, 1290, 40), TRIM);
+  // オーバーフェンダー、タイヤ、ホイール
+  for (const x of [-1335, 1255]) {
+    p([
+      [x - 480, 430], [x - 410, 740], [x - 270, 905],
+      [x + 270, 905], [x + 410, 740], [x + 480, 430],
+    ], TRIM);
+    const cx = ox + x * s;
+    const cy = oy - 350 * s;
+    disc(ctx, cx, cy, 350 * s, TIRE);
+    disc(ctx, cx, cy, 215 * s, { fill: "#4A4F54", stroke: BODY_LINE, width: 1 });
+    ctx.strokeStyle = "#0A0A0A";
+    ctx.lineWidth = Math.max(1, 45 * s);
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = (i * 2 * Math.PI) / 5 + Math.PI / 2;
+      ctx.moveTo(cx + 80 * s * Math.cos(a), cy + 80 * s * Math.sin(a));
+      ctx.lineTo(cx + 195 * s * Math.cos(a), cy + 195 * s * Math.sin(a));
+    }
+    ctx.stroke();
   }
 }
 
 // 後面図。(ox, oy) は左右中央の接地点
 function drawCarRear(ctx, ox, oy, s) {
   const p = (pts, o) => polygon(ctx, ox, oy, s, pts, o);
+  if (ROOF_BOX) {
+    p([[-630, 1795], [190, 1795], [223, 1880], [-667, 1880]], TRIM);
+    p([[-650, 1880], [206, 1880], [190, 1980], [121, 2070], [-565, 2070], [-634, 1980]], TRIM);
+    p(box(-710, 1755, 710, 1795), TRIM);
+  }
   // タイヤ
-  p(box(-800, 0, -585, 520), { fill: TIRE_FILL });
-  p(box(585, 0, 800, 520), { fill: TIRE_FILL });
+  p(box(-805, 0, -590, 520, 30), TIRE);
+  p(box(590, 0, 805, 520, 30), TIRE);
   // オーバーフェンダー
-  p([[-822, 480], [-822, 720], [-730, 860], [730, 860], [822, 720], [822, 480]], { fill: BODY_FILL });
-  // キャビン
-  p([[-735, 560], [-735, 1080], [-655, 1690], [-600, 1725], [600, 1725], [655, 1690], [735, 1080], [735, 560]], { fill: BODY_FILL });
-  // リアウィンドウ
-  p([[-590, 1130], [-545, 1580], [545, 1580], [590, 1130]], { fill: GLASS_FILL, width: 1 });
-  // バンパーとテールランプ
-  p(box(-790, 400, 790, 590), { fill: BODY_FILL });
-  for (const x of [-740, 520]) p(box(x, 440, x + 220, 550), { fill: "#8E2A2A", stroke: null });
+  for (const m of [-1, 1]) {
+    p([[m * 700, 600], [m * 822, 600], [m * 822, 800], [m * 760, 905], [m * 700, 905]], TRIM);
+  }
+  // 車体と黒い屋根
+  p([[-735, 560], [-735, 1080], [-655, 1700], [655, 1700], [735, 1080], [735, 560]], { fill: BODY_FILL });
+  p([[-662, 1690], [-625, 1730], [625, 1730], [662, 1690]], TRIM);
+  // 後窓、ハイマウントランプ、右側のヒンジ
+  p(box(-570, 1190, 570, 1600, 60), { fill: GLASS_FILL, stroke: "#111", width: 1 });
+  p(box(-70, 1630, 70, 1665), LAMP);
+  p(box(590, 1195, 680, 1310), { ...TRIM, stroke: null });
+  p(box(600, 770, 690, 880), { ...TRIM, stroke: null });
+  // バンパーと横長のランプ
+  p(box(-822, 385, 822, 680, 50), TRIM);
+  p(box(-740, 455, -400, 575), LAMP);
+  p(box(400, 455, 740, 575), LAMP);
   // スペアタイヤ
-  disc(ctx, ox, oy - 900 * s, 350 * s, { fill: TIRE_FILL, width: 2 });
-  disc(ctx, ox, oy - 900 * s, 165 * s, { width: 1 });
+  disc(ctx, ox, oy - 985 * s, 350 * s, TIRE);
+  disc(ctx, ox, oy - 985 * s, 225 * s, { fill: "#2B2E31", stroke: BODY_LINE, width: 1 });
 }
 
 function alarmColor(value, L1, L2) {
