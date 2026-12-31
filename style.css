@@ -23,9 +23,22 @@ body {
   -webkit-touch-callout: none;
 }
 
+:root {
+  --safe-top: env(safe-area-inset-top);
+}
+
 body {
-  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+  padding: var(--safe-top) env(safe-area-inset-right)
     env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* 以下の 2 つは main.js の adjustForIosStatusBar が付ける */
+body.ios-top-blur {
+  padding-top: calc(var(--safe-top) + 30px);
+}
+
+body.ios-bottom-strip {
+  padding-bottom: 0;
 }
 
 /* ---------- スプラッシュ ---------- */
