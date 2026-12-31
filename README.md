@@ -11,7 +11,7 @@
 ## 機能
 
 - HUD スタイルの方位テープ + HDG 数値表示
-- 車体俯瞰 + 車体相対の風矢印（風速で色変化: 緑 / 黄 / 赤）
+- 後方の斜め上から見た車の 3D 表示 + 車体相対の風矢印と風の流れ（矢印は風速で色変化: 緑 / 黄 / 赤）
 - GPS 速度（km/h）と高度（m）
 - 現在地の地名（市町村 + 都道府県）
 - 風向（16 方位）と風速（m/s）
@@ -82,7 +82,8 @@ iPhone Safari で動かすには HTTPS が必須なので、GitHub Pages にデ�
 .
 ├── index.html          # エントリ + 開始ボタン
 ├── main.js             # メインループ・状態管理
-├── render.js           # Canvas 描画
+├── render.js           # Canvas 描画（方位テープ・ロール / ピッチ）
+├── scene3d.js          # 風パネルの 3D 描画
 ├── sensors.js          # GPS / コンパス / HDG 融合 / 校正
 ├── api.js              # Open-Meteo + Nominatim
 ├── prefectures.js      # JP-XX → 英語県名マップ

@@ -4,7 +4,7 @@
 
 const COLOR_WHITE = "#FFFFFF";
 const COLOR_GRAY = "#888888";
-const FONT = "system-ui, -apple-system, Helvetica, Arial, sans-serif";
+export const FONT = "system-ui, -apple-system, Helvetica, Arial, sans-serif";
 
 export function windColor(speedMps) {
   if (speedMps < 5) return "#00FF00";
@@ -29,8 +29,13 @@ export function fitCanvas(canvas) {
   const dpr = window.devicePixelRatio || 1;
   const w = Math.max(1, Math.floor(rect.width));
   const h = Math.max(1, Math.floor(rect.height));
-  canvas.width = w * dpr;
-  canvas.height = h * dpr;
+  // 毎フレーム呼ばれるので、大きさが変わったときだけ作り直す
+  const pw = Math.floor(w * dpr);
+  const ph = Math.floor(h * dpr);
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw;
+    canvas.height = ph;
+  }
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   return { ctx, w, h };
@@ -101,80 +106,6 @@ export function drawHud(canvas, hdg) {
   ctx.lineTo(cx + 5, boxH + 2);
   ctx.closePath();
   ctx.fill();
-}
-
-// ---------- メイン Canvas (車体 + 風矢印) ----------
-
-// opts.windDir が null のときは矢印を描かない
-export function drawMain(canvas, opts) {
-  const { ctx, w, h } = fitCanvas(canvas);
-  ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, w, h);
-
-  const cx = w / 2;
-  const cy = h / 2;
-  const reach = Math.min(w, h) / 2 - 8;
-
-  // 車体のまわりのリング。真上が進行方向
-  ctx.strokeStyle = "#2A2A2A";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(cx, cy, reach, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.fillStyle = COLOR_WHITE;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - reach - 4);
-  ctx.lineTo(cx - 7, cy - reach + 8);
-  ctx.lineTo(cx + 7, cy - reach + 8);
-  ctx.closePath();
-  ctx.fill();
-
-  drawCarTop(ctx, cx, cy, (reach * 1.3) / 3890);
-  if (opts.windDir != null) {
-    drawWindArrow(ctx, cx, cy, opts.windDir - opts.carHeading, opts.windColor, reach);
-  }
-}
-
-// 風上から風下へ、車体の上を通る矢印を描く。
-// relDeg は車体から見て風が吹いてくる方向
-function drawWindArrow(ctx, cx, cy, relDeg, color, reach) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate((relDeg * Math.PI) / 180); // 上が風上になる座標系
-
-  const headLen = reach * 0.24;
-  const wing = reach * 0.13;
-  const tip = reach * 0.97;
-  const path = () => {
-    ctx.beginPath();
-    ctx.moveTo(0, -reach * 0.97);
-    ctx.lineTo(0, tip - headLen);
-  };
-
-  // 車体と重なっても見えるように、黒い縁を付ける
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.strokeStyle = "#000";
-  ctx.lineWidth = 11;
-  path();
-  ctx.stroke();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 6;
-  path();
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(0, tip);
-  ctx.lineTo(-wing, tip - headLen);
-  ctx.lineTo(wing, tip - headLen);
-  ctx.closePath();
-  ctx.strokeStyle = "#000";
-  ctx.lineWidth = 5;
-  ctx.stroke();
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.restore();
 }
 
 // ---------- ロール / ピッチ ゲージ ----------
@@ -412,49 +343,6 @@ function drawCarRear(ctx, ox, oy, s) {
   // スペアタイヤ
   disc(ctx, ox, oy - 900 * s, 350 * s, { fill: TIRE_FILL, width: 2 });
   disc(ctx, ox, oy - 900 * s, 165 * s, { width: 1 });
-}
-
-// 俯瞰図（上が前）。(cx, cy) は車体中央
-function drawCarTop(ctx, cx, cy, s) {
-  const p = (pts, o) => polygon(ctx, cx, cy, s, pts, o);
-  const glass = { fill: GLASS_FILL, width: 1 };
-  // タイヤ
-  for (const y of [1350, -1240]) {
-    p(box(-840, y - 345, -600, y + 345), { fill: TIRE_FILL });
-    p(box(600, y - 345, 840, y + 345), { fill: TIRE_FILL });
-  }
-  // スペアタイヤ
-  p(box(-350, -1945, 350, -1700), { fill: TIRE_FILL });
-  // 車体
-  p([
-    [-640, 1945], [640, 1945], [735, 1780], [735, -1720], [-735, -1720], [-735, 1780],
-  ], { fill: BODY_FILL, width: 2 });
-  // ボンネットの折り目
-  ctx.strokeStyle = "#777";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (const x of [-430, 430]) {
-    ctx.moveTo(cx + x * s, cy - 1800 * s);
-    ctx.lineTo(cx + x * s, cy - 960 * s);
-  }
-  ctx.stroke();
-  // フロントガラス / サイドガラス / リアガラス
-  p([[-680, 850], [680, 850], [600, 560], [-600, 560]], glass);
-  for (const m of [-1, 1]) {
-    p([[m * 690, 760], [m * 690, -1620], [m * 615, -1560], [m * 615, 540]], glass);
-  }
-  // ルーフとリブ
-  p(box(-600, -1620, 600, 540), { fill: "#1E2124", width: 1.2 });
-  ctx.strokeStyle = "#555";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (const x of [-360, -120, 120, 360]) {
-    ctx.moveTo(cx + x * s, cy - 380 * s);
-    ctx.lineTo(cx + x * s, cy + 1460 * s);
-  }
-  ctx.stroke();
-  // ドアミラー
-  for (const m of [-1, 1]) p(box(m * 735, 640, m * 930, 760), { fill: BODY_FILL, width: 1 });
 }
 
 function alarmColor(value, L1, L2) {

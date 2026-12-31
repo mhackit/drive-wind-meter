@@ -13,16 +13,17 @@ import {
 } from "./sensors.js";
 import {
   drawHud,
-  drawMain,
   drawClinoGauge,
   fitCanvas,
   windColor,
   degToDir16,
 } from "./render.js";
+import { drawWindScene, flowSpeed } from "./scene3d.js";
 
 // ---------- 設定 ----------
 
-const REFRESH_DRAW_MS = 167; // メイン描画（約6FPS）
+const REFRESH_DRAW_MS = 167; // 計器の描画（約6FPS）
+const REFRESH_SCENE_MS = 30; // 風パネルの描画（約30FPS。流れをなめらかに見せる）
 const REFRESH_API_MS = 30 * 60 * 1000; // 30 分
 const MOVE_FETCH_THRESHOLD_M = 1000; // 1 km
 const AUTO_FETCH_MIN_INTERVAL_MS = 60_000; // 自動取得の最短間隔（失敗時の再試行も兼ねる）
@@ -53,6 +54,9 @@ const state = {
   fusion: new HeadingFusion(),
   tilt: new TiltSensor(),
   lastDrawAt: 0,
+  lastSceneAt: 0,
+  shownWind: null, // 画面に出している風（デバッグ時は擬似値）
+  flowDistance: 0,
   carHeading: 0,
 };
 
@@ -169,6 +173,12 @@ function loop(now) {
     state.lastDrawAt = now;
   }
 
+  if (now - state.lastSceneAt >= REFRESH_SCENE_MS) {
+    advanceFlow(Math.min(100, now - state.lastSceneAt));
+    drawScene();
+    state.lastSceneAt = now;
+  }
+
   if (
     state.pos &&
     Date.now() - state.windFetchedAt >= REFRESH_API_MS &&
@@ -214,8 +224,28 @@ function clamp(v, lo, hi) {
 
 // ---------- 描画 ----------
 
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+// 風の流れを dt ミリ秒ぶん進める。端末の「視差効果を減らす」設定では動かさない
+function advanceFlow(dt) {
+  if (!state.shownWind || reducedMotion.matches) return;
+  state.flowDistance += (flowSpeed(state.shownWind.speed) * dt) / 1000;
+}
+
+function drawScene() {
+  const wind = state.shownWind;
+  drawWindScene($mainCanvas, {
+    windDir: wind ? wind.direction : null,
+    windSpeed: wind ? wind.speed : 0,
+    windColor: wind ? windColor(wind.speed) : null,
+    carHeading: state.carHeading,
+    flowDistance: state.flowDistance,
+  });
+}
+
 function redraw() {
   const wind = state.debug ? wanderWind() : state.wind;
+  state.shownWind = wind;
   const color = wind ? windColor(wind.speed) : "#888";
 
   let roll, pitch;
@@ -229,12 +259,6 @@ function redraw() {
   }
 
   drawHud($hudCanvas, state.carHeading);
-
-  drawMain($mainCanvas, {
-    windDir: wind ? wind.direction : null,
-    carHeading: state.carHeading,
-    windColor: color,
-  });
 
   drawClinoGauge($rollCanvas, roll, {
     label: "ROLL",

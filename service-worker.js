@@ -10,6 +10,7 @@ const SHELL_ASSETS = [
   "./style.css",
   "./main.js",
   "./render.js",
+  "./scene3d.js",
   "./sensors.js",
   "./api.js",
   "./prefectures.js",
