@@ -1,4 +1,4 @@
-const APP_VERSION = "v1.1.1";
+const APP_VERSION = "v1.1.2";
 
 import { fetchWind, fetchLocationName, haversineMeters } from "./api.js";
 import {
