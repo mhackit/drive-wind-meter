@@ -6,9 +6,16 @@ const COLOR_WHITE = "#FFFFFF";
 const COLOR_GRAY = "#888888";
 export const FONT = "system-ui, -apple-system, Helvetica, Arial, sans-serif";
 
+// 気象庁「風の強さと吹き方」の、走行中の車への影響に合わせた区分（平均風速 m/s）
+// https://www.jma.go.jp/jma/kishou/know/yougo_hp/kazehyo.html
+const WIND_CAUTION = 10; // やや強い風: 高速運転中では横風に流される感覚を受ける
+const WIND_WARNING = 15; // 強い風: 高速運転中では横風に流される感覚が大きくなる
+
 export function windColor(speedMps) {
-  if (speedMps < 5) return "#00FF00";
-  if (speedMps < 10) return "#FFFF00";
+  // 画面の数値（小数 1 桁）と色が食い違わないよう、同じ桁に丸めて比べる
+  const speed = Math.round(speedMps * 10) / 10;
+  if (speed < WIND_CAUTION) return "#00FF00";
+  if (speed < WIND_WARNING) return "#FFFF00";
   return "#FF5050";
 }
 

@@ -206,7 +206,7 @@ function wanderTilt() {
   return { roll: debugRoll, pitch: debugPitch };
 }
 function wanderWind() {
-  debugWind.speed = clamp(debugWind.speed + (Math.random() - 0.5) * 1.5, 0, 16);
+  debugWind.speed = clamp(debugWind.speed + (Math.random() - 0.5) * 1.5, 0, 20);
   debugWind.direction = (debugWind.direction + (Math.random() - 0.5) * 30 + 360) % 360;
   return { speed: debugWind.speed, direction: debugWind.direction };
 }
