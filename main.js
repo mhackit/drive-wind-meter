@@ -27,8 +27,8 @@ import { drawPFD } from "./render-pfd.js";
 
 const REFRESH_DRAW_MS = 167; // メイン描画（約6FPS）
 const REFRESH_API_MS = 30 * 60 * 1000; // 30 分
-const MOVE_GEOCODE_THRESHOLD_M = 1000; // 1 km
-const MOVE_GEOCODE_DEBOUNCE_MS = 60_000; // 60 秒
+const MOVE_FETCH_THRESHOLD_M = 1000; // 1 km
+const AUTO_FETCH_MIN_INTERVAL_MS = 60_000; // 自動取得の最短間隔（失敗時の再試行も兼ねる）
 
 // ロール/ピッチの閾値
 const ROLL_RANGE = 40;
@@ -48,9 +48,9 @@ const state = {
   wind: null,
   windFetchedAt: 0,
   location: "--",
-  locationFetchedAt: 0,
   lastGeocodedPos: null,
-  lastGeocodeTriggerAt: 0,
+  lastFetchAttemptAt: 0,
+  fetchSeq: 0,
   watchId: null,
   stopOrientation: null,
   fusion: new HeadingFusion(),
@@ -138,7 +138,7 @@ async function onStart() {
       (pos) => {
         state.pos = pos;
         state.fusion.updateGps({ heading: pos.heading, speed: pos.speed });
-        maybeTriggerMoveGeocode();
+        maybeTriggerMoveFetch();
       },
       (err) => {
         console.warn("Geolocation error", err);
@@ -176,7 +176,11 @@ function loop(now) {
     state.lastDrawAt = now;
   }
 
-  if (state.pos && Date.now() - state.windFetchedAt >= REFRESH_API_MS) {
+  if (
+    state.pos &&
+    Date.now() - state.windFetchedAt >= REFRESH_API_MS &&
+    canAutoFetch()
+  ) {
     fetchAll();
   }
 
@@ -320,13 +324,7 @@ function redrawClassic() {
 
   $location.textContent = state.location;
 
-  const offlineSuffix = navigator.onLine ? "" : " (offline)";
-  if (state.windFetchedAt) {
-    const min = Math.floor((Date.now() - state.windFetchedAt) / 60_000);
-    $updated.textContent = `updated: ${min}min${offlineSuffix}`;
-  } else {
-    $updated.textContent = `updated: --${offlineSuffix}`;
-  }
+  $updated.textContent = windUpdatedText();
 }
 
 // ---------- API ----------
@@ -342,50 +340,59 @@ async function initialFetch() {
 async function fetchAll() {
   if (!state.pos) return;
   const { lat, lon } = state.pos;
-  state.windFetchedAt = Date.now();
-  try {
-    const [wind, location] = await Promise.allSettled([
-      fetchWind(lat, lon),
-      fetchLocationName(lat, lon),
-    ]);
-    if (wind.status === "fulfilled") {
-      state.wind = wind.value;
-    } else {
-      console.warn("wind fetch failed", wind.reason);
-    }
-    if (location.status === "fulfilled") {
-      state.location = location.value;
-      state.locationFetchedAt = Date.now();
-      state.lastGeocodedPos = { lat, lon };
-    } else {
-      console.warn("location fetch failed", location.reason);
-    }
-    redraw();
-  } catch (err) {
-    console.warn("fetchAll error", err);
+  const seq = ++state.fetchSeq;
+  state.lastFetchAttemptAt = Date.now();
+
+  const [wind, location] = await Promise.allSettled([
+    fetchWind(lat, lon),
+    fetchLocationName(lat, lon),
+  ]);
+  // 後から始めた取得があれば、古い位置の結果で上書きしない
+  if (seq !== state.fetchSeq) return;
+
+  if (wind.status === "fulfilled") {
+    state.wind = wind.value;
+    state.windFetchedAt = wind.value.fetchedAt;
+  } else {
+    console.warn("wind fetch failed", wind.reason);
   }
+  if (location.status === "fulfilled") {
+    state.location = location.value;
+    state.lastGeocodedPos = { lat, lon };
+  } else {
+    console.warn("location fetch failed", location.reason);
+  }
+  redraw();
 }
 
-function maybeTriggerMoveGeocode() {
-  if (!state.pos || !state.lastGeocodedPos) return;
+function canAutoFetch() {
+  return Date.now() - state.lastFetchAttemptAt >= AUTO_FETCH_MIN_INTERVAL_MS;
+}
+
+// 前回の取得地点から一定距離を移動したら、風と地名を取り直す
+// 地名をまだ取得できていない場合は、距離に関係なく再試行する
+function maybeTriggerMoveFetch() {
+  if (!state.pos || !canAutoFetch()) return;
+  if (!state.lastGeocodedPos) {
+    fetchAll();
+    return;
+  }
   const dist = haversineMeters(
     state.pos.lat,
     state.pos.lon,
     state.lastGeocodedPos.lat,
     state.lastGeocodedPos.lon,
   );
-  if (dist < MOVE_GEOCODE_THRESHOLD_M) return;
-  const now = Date.now();
-  if (now - state.lastGeocodeTriggerAt < MOVE_GEOCODE_DEBOUNCE_MS) return;
-  state.lastGeocodeTriggerAt = now;
-  fetchLocationName(state.pos.lat, state.pos.lon)
-    .then((name) => {
-      state.location = name;
-      state.locationFetchedAt = Date.now();
-      state.lastGeocodedPos = { lat: state.pos.lat, lon: state.pos.lon };
-      redraw();
-    })
-    .catch((err) => console.warn("move geocode failed", err));
+  if (dist >= MOVE_FETCH_THRESHOLD_M) fetchAll();
+}
+
+// 風情報の取得時刻を相対表記に変換
+function windUpdatedText() {
+  const suffix = navigator.onLine ? "" : " (offline)";
+  if (!state.windFetchedAt) return `updated: --${suffix}`;
+  const min = Math.floor((Date.now() - state.windFetchedAt) / 60_000);
+  const age = min < 1 ? "just now" : `${min}min ago`;
+  return `updated: ${age}${suffix}`;
 }
 
 // ---------- ボタン ----------

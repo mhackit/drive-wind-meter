@@ -116,6 +116,13 @@ async function staleWhileRevalidate(req, cacheName) {
   return hit || fetchPromise;
 }
 
+// キャッシュから返したときに取得時刻がわかるよう、ヘッダーに記録する
+async function withFetchedAt(res) {
+  const headers = new Headers(res.headers);
+  headers.set("x-dwm-fetched-at", String(Date.now()));
+  return new Response(await res.blob(), { status: res.status, headers });
+}
+
 async function networkFirst(req, cacheName) {
   const cache = await caches.open(cacheName);
   try {
@@ -123,7 +130,11 @@ async function networkFirst(req, cacheName) {
     const timer = setTimeout(() => ctrl.abort(), NETWORK_TIMEOUT_MS);
     const res = await fetch(req, { signal: ctrl.signal });
     clearTimeout(timer);
-    if (res && res.ok) cache.put(req, res.clone());
+    if (res && res.ok) {
+      withFetchedAt(res.clone())
+        .then((stamped) => cache.put(req, stamped))
+        .catch((err) => console.warn("cache put failed", err));
+    }
     return res;
   } catch (err) {
     const hit = await cache.match(req);
