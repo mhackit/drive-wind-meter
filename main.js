@@ -371,10 +371,9 @@ function onToggleMode() {
 }
 
 function flashButton(btn, color) {
-  const orig = btn.style.background;
   btn.style.background = color;
   setTimeout(() => {
-    btn.style.background = orig;
+    btn.style.background = "";
   }, 250);
 }
 
