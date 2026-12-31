@@ -543,7 +543,10 @@ export function drawClinoGauge(canvas, value, opts) {
   const topReserved = labelH + numH;
   const availH = h - topReserved;
   const cy = topReserved + availH * 0.5;
-  const radius = Math.min(w * 0.44, availH * 0.48);
+  // 円の外側に置く目盛りの数字まで枠内に収まる半径にする
+  const tickFont = Math.max(9, Math.min(h * 0.044, w * 0.06));
+  const labelRatio = 1.17;
+  const radius = Math.min((w / 2 - tickFont * 0.65 - 2) / labelRatio, availH * 0.47);
   const cx = w / 2;
 
   // 放射グラデーション（オレンジグロー）
@@ -565,7 +568,6 @@ export function drawClinoGauge(canvas, value, opts) {
   // ---- 左右サイドアーク目盛り ----
   // 右アーク: canvas angle = d * π/180 (d>0 → 3時から時計回り = 下方向)
   // 左アーク: canvas angle = π - d * π/180 (d>0 → 9時から反時計回り = 上方向) → 対称
-  const tickFont = Math.max(7, h * 0.044);
   ctx.font = `500 ${tickFont}px system-ui, -apple-system, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -593,9 +595,9 @@ export function drawClinoGauge(canvas, value, opts) {
     ctx.lineTo(cx + r2 * Math.cos(aL), cy + r2 * Math.sin(aL));
     ctx.stroke();
 
-    // 外側ラベル（10° 刻み）- 端に近いほどラベル半径を小さくしてクリップ防止
+    // 外側ラベル（10° 刻み）
     if (long) {
-      const rLabel = radius * (absd >= range * 0.9 ? 1.10 : 1.17);
+      const rLabel = radius * labelRatio;
       ctx.fillStyle = "#885533";
       ctx.fillText(String(absd), cx + rLabel * Math.cos(aR), cy + rLabel * Math.sin(aR));
       ctx.fillText(String(absd), cx + rLabel * Math.cos(aL), cy + rLabel * Math.sin(aL));
