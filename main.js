@@ -1,4 +1,4 @@
-const APP_VERSION = "v1.1.1";
+const APP_VERSION = "v1.1.2";
 
 import { fetchWind, fetchLocationName, haversineMeters } from "./api.js";
 import {
@@ -88,6 +88,29 @@ $startBtn.addEventListener("click", onStart);
 $calBtn.addEventListener("click", onManualCalibrate);
 $refreshBtn.addEventListener("click", onManualRefresh);
 $modeBtn.addEventListener("click", onToggleMode);
+
+// iOS 26 以降、ホーム画面から開いた縦向きの画面では次の 2 つが起きる。
+// - 上端: ステータスバーのぼかしが、その下の約 34pt にもかかる（実機の画面で測った値）
+// - 下端: 画面の高さがステータスバーの分だけ短く渡され、下に使えない帯が残る
+//   (https://bugs.webkit.org/show_bug.cgi?id=313800)
+// ぼける範囲を避けて表示を下げ、帯がホームバーの余白を兼ねる分だけ下の余白をなくす
+function adjustForIosStatusBar() {
+  const affected =
+    navigator.standalone === true &&
+    window.innerHeight > window.innerWidth &&
+    CSS.supports("animation-timeline: scroll()"); // Safari 26 で入った機能
+  const safeTop = parseFloat(
+    getComputedStyle(document.documentElement).getPropertyValue("--safe-top"),
+  );
+  const missing = screen.height - window.innerHeight;
+  document.body.classList.toggle("ios-top-blur", affected);
+  document.body.classList.toggle(
+    "ios-bottom-strip",
+    affected && safeTop > 0 && missing >= safeTop - 1,
+  );
+}
+adjustForIosStatusBar();
+window.addEventListener("resize", adjustForIosStatusBar);
 
 window.addEventListener("orientationchange", scheduleResize);
 window.addEventListener("resize", scheduleResize);
