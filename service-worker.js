@@ -1,4 +1,4 @@
-const APP_VERSION = "v1.0.0";
+const APP_VERSION = "v1.1.0";
 const SHELL_CACHE = `dwm-shell-${APP_VERSION}`;
 const WIND_CACHE = `dwm-wind-${APP_VERSION}`;
 const GEOCODE_CACHE = `dwm-geocode-${APP_VERSION}`;
