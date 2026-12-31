@@ -193,7 +193,7 @@ function drawCar(ctx, cx, cy, carW, carH) {
 
 // ---------- ロール / ピッチ ゲージ ----------
 
-// 車載傾斜計風の半円ゲージ。
+// 傾斜計風の半円ゲージ。
 // opts: { label, range, l1, l2, axis ('horizontal' | 'vertical') }
 //   axis='horizontal' (ロール用): 半円が上向き、左 -range / 右 +range
 //   axis='vertical'   (ピッチ用): 半円が左向き、下 -range / 上 +range
@@ -515,6 +515,283 @@ function drawCarSideView(ctx, cx, cy, w, h, pitchDeg, color) {
   ctx.lineTo(cx + w * 0.7, cy + h * 0.7);
   ctx.stroke();
   ctx.restore();
+}
+
+// ---------- デジタルクリノメーターゲージ ----------
+//
+// 左右対称の2本サイドアーク:
+//   右アーク: 3時を中心に ±range° のスパン (0 が 3時, 上下に値が増える)
+//   左アーク: 9時を中心に対称配置
+// 内側には傾きに応じて回転する5ドアSUVシルエットと水平基準線を表示。
+// opts: { label, range, l1, l2, viewType: 'roll' | 'pitch' }
+export function drawClinoGauge(canvas, value, opts) {
+  const { ctx, w, h } = fitCanvas(canvas);
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, w, h);
+
+  const range = opts.range;
+  const L1 = opts.l1;
+  const L2 = opts.l2;
+  const viewType = opts.viewType || "roll";
+  const val = value || 0;
+  const valColor = alarmColor(val, L1, L2);
+
+  // ゲージ中心・半径
+  const labelH = Math.max(13, h * 0.085);
+  const numH = Math.max(18, h * 0.14);
+  const topReserved = labelH + numH;
+  const availH = h - topReserved;
+  const cy = topReserved + availH * 0.5;
+  const radius = Math.min(w * 0.44, availH * 0.48);
+  const cx = w / 2;
+
+  // 放射グラデーション（オレンジグロー）
+  const grd = ctx.createRadialGradient(cx, cy, radius * 0.12, cx, cy, radius * 0.88);
+  grd.addColorStop(0, "rgba(155, 55, 5, 0.6)");
+  grd.addColorStop(1, "rgba(15, 4, 0, 0)");
+  ctx.fillStyle = grd;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 外周リング
+  ctx.strokeStyle = "#222";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 1.05, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // ---- 左右サイドアーク目盛り ----
+  // 右アーク: canvas angle = d * π/180 (d>0 → 3時から時計回り = 下方向)
+  // 左アーク: canvas angle = π - d * π/180 (d>0 → 9時から反時計回り = 上方向) → 対称
+  const tickFont = Math.max(7, h * 0.044);
+  ctx.font = `500 ${tickFont}px system-ui, -apple-system, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  for (let d = -range; d <= range; d += 5) {
+    const absd = Math.abs(d);
+    const long = absd % 10 === 0;
+    const r1 = radius * (long ? 0.82 : 0.88);
+    const r2 = radius;
+    const col = long ? "#dd7733" : "#774422";
+    ctx.strokeStyle = col;
+    ctx.lineWidth = long ? 1.8 : 1;
+
+    // 右アーク
+    const aR = (d * Math.PI) / 180;
+    ctx.beginPath();
+    ctx.moveTo(cx + r1 * Math.cos(aR), cy + r1 * Math.sin(aR));
+    ctx.lineTo(cx + r2 * Math.cos(aR), cy + r2 * Math.sin(aR));
+    ctx.stroke();
+
+    // 左アーク (対称)
+    const aL = Math.PI - (d * Math.PI) / 180;
+    ctx.beginPath();
+    ctx.moveTo(cx + r1 * Math.cos(aL), cy + r1 * Math.sin(aL));
+    ctx.lineTo(cx + r2 * Math.cos(aL), cy + r2 * Math.sin(aL));
+    ctx.stroke();
+
+    // 外側ラベル（10° 刻み）- 端に近いほどラベル半径を小さくしてクリップ防止
+    if (long) {
+      const rLabel = radius * (absd >= range * 0.9 ? 1.10 : 1.17);
+      ctx.fillStyle = "#885533";
+      ctx.fillText(String(absd), cx + rLabel * Math.cos(aR), cy + rLabel * Math.sin(aR));
+      ctx.fillText(String(absd), cx + rLabel * Math.cos(aL), cy + rLabel * Math.sin(aL));
+    }
+  }
+
+  // ---- 内側シーン（傾きに応じて回転） ----
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate((val * Math.PI) / 180);
+
+  // 水平基準線（オレンジ）
+  const lineHalf = radius * 0.88;
+  ctx.strokeStyle = "#FF6600";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-lineHalf, 0);
+  ctx.lineTo(lineHalf, 0);
+  ctx.stroke();
+
+  // 端部縦ストッパー
+  ctx.lineWidth = 1.5;
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(s * lineHalf, -radius * 0.055);
+    ctx.lineTo(s * lineHalf, radius * 0.055);
+    ctx.stroke();
+  }
+
+  // 車体シルエット
+  const carSize = radius * 0.6;
+  if (viewType === "roll") {
+    drawCarRear(ctx, 0, radius * 0.1, carSize);
+  } else {
+    drawCarSide(ctx, 0, radius * 0.08, carSize * 1.5, carSize * 0.5);
+  }
+
+  ctx.restore();
+
+  // ---- 角度インジケーター（右アーク上の三角） ----
+  // 基準線の右端が着く位置 = canvas angle val * π/180
+  const clamped = Math.max(-range, Math.min(range, val));
+  const indA = (clamped * Math.PI) / 180;
+  const indTipX = cx + radius * Math.cos(indA);
+  const indTipY = cy + radius * Math.sin(indA);
+  const indSize = Math.max(4, radius * 0.07);
+  const perpA = indA + Math.PI / 2;
+
+  ctx.fillStyle = valColor;
+  ctx.beginPath();
+  ctx.moveTo(indTipX, indTipY);
+  ctx.lineTo(
+    indTipX - indSize * Math.cos(indA) + indSize * 0.5 * Math.cos(perpA),
+    indTipY - indSize * Math.sin(indA) + indSize * 0.5 * Math.sin(perpA),
+  );
+  ctx.lineTo(
+    indTipX - indSize * Math.cos(indA) - indSize * 0.5 * Math.cos(perpA),
+    indTipY - indSize * Math.sin(indA) - indSize * 0.5 * Math.sin(perpA),
+  );
+  ctx.closePath();
+  ctx.fill();
+
+  // ---- ラベル（上端）と数値 ----
+  ctx.font = `600 ${labelH * 0.75}px system-ui, -apple-system, sans-serif`;
+  ctx.fillStyle = "#888";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillText(opts.label, cx, 3);
+
+  ctx.font = `700 ${numH}px system-ui, -apple-system, sans-serif`;
+  ctx.fillStyle = valColor;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillText(`${Math.round(val)}°`, cx, labelH);
+}
+
+// 5ドアSUV 後面シルエット（ROLL用）
+function drawCarRear(ctx, cx, cy, size) {
+  const bw = size * 0.82;  // 車体幅
+  const bh = size * 0.52;  // 車体高
+  const bx = cx - bw / 2;
+  const by = cy - bh;
+
+  ctx.strokeStyle = "#aaaaaa";
+  ctx.lineWidth = 1.5;
+  ctx.lineJoin = "round";
+
+  // 車体外形（矩形）
+  ctx.beginPath();
+  ctx.rect(bx, by, bw, bh);
+  ctx.stroke();
+
+  // ルーフラック（上端に2本横線）
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(bx + bw * 0.12, by + bh * 0.06);
+  ctx.lineTo(bx + bw * 0.88, by + bh * 0.06);
+  ctx.moveTo(bx + bw * 0.12, by + bh * 0.12);
+  ctx.lineTo(bx + bw * 0.88, by + bh * 0.12);
+  ctx.stroke();
+
+  // スペアタイヤ（後面中央、円）
+  const spareR = size * 0.18;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy - bh * 0.45, spareR, 0, Math.PI * 2);
+  ctx.stroke();
+  // ハブ
+  ctx.beginPath();
+  ctx.arc(cx, cy - bh * 0.45, spareR * 0.3, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 後部テールランプ（左右）
+  ctx.lineWidth = 1;
+  const lampW = bw * 0.12;
+  const lampH = bh * 0.12;
+  for (const side of [-1, 1]) {
+    const lx = cx + side * (bw / 2 - lampW) - (side > 0 ? lampW : 0);
+    ctx.strokeRect(lx, by + bh * 0.78, lampW, lampH);
+  }
+
+  // タイヤ 4本
+  const tireW = size * 0.16;
+  const tireH = size * 0.22;
+  const tireY = cy - tireH * 0.5;
+  const tireXOff = bw / 2 + tireW * 0.3;
+  ctx.lineWidth = 1.5;
+  for (const side of [-1, 1]) {
+    const tx = cx + side * tireXOff - (side > 0 ? tireW : 0);
+    ctx.fillStyle = "#111";
+    ctx.fillRect(tx, tireY, tireW, tireH);
+    ctx.strokeStyle = "#aaaaaa";
+    ctx.strokeRect(tx, tireY, tireW, tireH);
+  }
+}
+
+// 5ドアSUV 側面シルエット（PITCH用）
+function drawCarSide(ctx, cx, cy, w, h) {
+  const halfW = w / 2;
+  const halfH = h / 2;
+  const wheelR = halfH * 0.6;
+
+  ctx.strokeStyle = "#aaaaaa";
+  ctx.lineWidth = 1.5;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+
+  // 車体ボディ（ボックス型、前後ピラー垂直）
+  ctx.beginPath();
+  // リア下 → リア上 → ルーフ後 → ルーフ前 → フロントピラー → ボンネット → フロント先端下
+  ctx.moveTo(cx - halfW, cy + halfH);          // リア下
+  ctx.lineTo(cx - halfW, cy - halfH * 0.15);   // リア上（スペアタイヤ取り付け部）
+  ctx.lineTo(cx - halfW * 0.6, cy - halfH);    // ルーフ後端
+  ctx.lineTo(cx + halfW * 0.45, cy - halfH);   // ルーフ前端
+  ctx.lineTo(cx + halfW, cy - halfH * 0.5);    // フロントピラー上部
+  ctx.lineTo(cx + halfW, cy + halfH * 0.2);    // ボンネット前端
+  ctx.lineTo(cx + halfW * 0.85, cy + halfH);   // フロント下
+  ctx.stroke();
+
+  // フロントバンパー下部のラインを閉じる
+  ctx.beginPath();
+  ctx.moveTo(cx - halfW, cy + halfH);
+  ctx.lineTo(cx + halfW * 0.85, cy + halfH);
+  ctx.stroke();
+
+  // スペアタイヤ（リア後面）
+  const spareR = halfH * 0.52;
+  ctx.beginPath();
+  ctx.arc(cx - halfW - spareR * 0.55, cy - halfH * 0.15 + spareR * 0.1, spareR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx - halfW - spareR * 0.55, cy - halfH * 0.15 + spareR * 0.1, spareR * 0.32, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 前後タイヤ
+  const frontWheelX = cx + halfW * 0.55;
+  const rearWheelX = cx - halfW * 0.48;
+  const wheelY = cy + halfH;
+  ctx.lineWidth = 2;
+  for (const wx of [frontWheelX, rearWheelX]) {
+    ctx.beginPath();
+    ctx.arc(wx, wheelY, wheelR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(wx, wheelY, wheelR * 0.38, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 2;
+  }
+
+  // ウィンドシールド（前ガラス）
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(cx + halfW * 0.45, cy - halfH);
+  ctx.lineTo(cx + halfW, cy - halfH * 0.5);
+  ctx.stroke();
 }
 
 function alarmLevel(value, L1, L2) {

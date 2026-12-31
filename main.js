@@ -16,6 +16,7 @@ import {
   drawMain,
   drawGauge,
   drawPitchGauge,
+  drawClinoGauge,
   fitCanvas,
   windColor,
   degToDir16,
@@ -24,12 +25,12 @@ import { drawPFD } from "./render-pfd.js";
 
 // ---------- 設定 ----------
 
-const REFRESH_DRAW_MS = 500; // メイン描画
+const REFRESH_DRAW_MS = 167; // メイン描画（約6FPS）
 const REFRESH_API_MS = 30 * 60 * 1000; // 30 分
 const MOVE_GEOCODE_THRESHOLD_M = 1000; // 1 km
 const MOVE_GEOCODE_DEBOUNCE_MS = 60_000; // 60 秒
 
-// ロール/ピッチの閾値（車載傾斜計の一般的な値）
+// ロール/ピッチの閾値
 const ROLL_RANGE = 40;
 const ROLL_L1 = 25;
 const ROLL_L2 = 35;
@@ -280,19 +281,20 @@ function redrawClassic() {
     windColor: color,
   });
 
-  drawGauge($rollCanvas, roll, {
+  drawClinoGauge($rollCanvas, roll, {
     label: "ROLL",
     range: ROLL_RANGE,
     l1: ROLL_L1,
     l2: ROLL_L2,
-    axis: "horizontal",
+    viewType: "roll",
   });
 
-  drawPitchGauge($pitchCanvas, pitch, {
+  drawClinoGauge($pitchCanvas, pitch, {
     label: "PITCH",
     range: PITCH_RANGE,
     l1: PITCH_L1,
     l2: PITCH_L2,
+    viewType: "pitch",
   });
 
   if (wind) {
