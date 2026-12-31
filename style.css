@@ -101,6 +101,28 @@ body {
   line-height: 1.5;
 }
 
+/* 横向きの iPhone でも全文が収まるように詰める */
+@media (max-height: 430px) {
+  .splash {
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+  }
+
+  .splash h1 {
+    font-size: 1.6rem;
+  }
+
+  .splash-notice {
+    margin: 0.25rem 0;
+    max-width: 38rem;
+    line-height: 1.55;
+  }
+
+  .start-btn {
+    padding: 0.7rem 2.2rem;
+  }
+}
+
 /* ---------- アプリ全体 ---------- */
 
 .app {
