@@ -4,11 +4,18 @@
 
 const COLOR_WHITE = "#FFFFFF";
 const COLOR_GRAY = "#888888";
-const COLOR_DARK = "#222222";
+export const FONT = "system-ui, -apple-system, Helvetica, Arial, sans-serif";
+
+// 気象庁「風の強さと吹き方」の、走行中の車への影響に合わせた区分（平均風速 m/s）
+// https://www.jma.go.jp/jma/kishou/know/yougo_hp/kazehyo.html
+const WIND_CAUTION = 10; // やや強い風: 高速運転中では横風に流される感覚を受ける
+const WIND_WARNING = 15; // 強い風: 高速運転中では横風に流される感覚が大きくなる
 
 export function windColor(speedMps) {
-  if (speedMps < 5) return "#00FF00";
-  if (speedMps < 10) return "#FFFF00";
+  // 画面の数値（小数 1 桁）と色が食い違わないよう、同じ桁に丸めて比べる
+  const speed = Math.round(speedMps * 10) / 10;
+  if (speed < WIND_CAUTION) return "#00FF00";
+  if (speed < WIND_WARNING) return "#FFFF00";
   return "#FF5050";
 }
 
@@ -29,499 +36,360 @@ export function fitCanvas(canvas) {
   const dpr = window.devicePixelRatio || 1;
   const w = Math.max(1, Math.floor(rect.width));
   const h = Math.max(1, Math.floor(rect.height));
-  canvas.width = w * dpr;
-  canvas.height = h * dpr;
+  // 毎フレーム呼ばれるので、大きさが変わったときだけ作り直す
+  const pw = Math.floor(w * dpr);
+  const ph = Math.floor(h * dpr);
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw;
+    canvas.height = ph;
+  }
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   return { ctx, w, h };
 }
 
-// ---------- HUD (方位テープ + HDG ボックス + インジケーター) ----------
+// ---------- HUD (方位テープ + HDG ボックス) ----------
 
-export function drawHud(canvas, hdg, indicators) {
+const COMPASS_LABELS = {
+  0: "N", 45: "NE", 90: "E", 135: "SE",
+  180: "S", 225: "SW", 270: "W", 315: "NW",
+};
+
+export function drawHud(canvas, hdg) {
   const { ctx, w, h } = fitCanvas(canvas);
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, w, h);
 
   const cx = w / 2;
-  const tapeY = Math.max(20, h * 0.45);
-  const tapeH = Math.max(18, h * 0.4);
 
   // HDG 数値ボックス
-  const hdgText = String(Math.floor(hdg)).padStart(3, "0");
-  const boxFontSize = Math.min(20, h * 0.35);
-  ctx.font = `600 ${boxFontSize}px system-ui, -apple-system, Helvetica, Arial, sans-serif`;
-  const boxW = ctx.measureText(hdgText).width + 12;
-  const boxH = boxFontSize + 6;
+  const hdgText = String(Math.round(hdg) % 360).padStart(3, "0");
+  const boxFont = Math.min(26, h * 0.36);
+  ctx.font = `700 ${boxFont}px ${FONT}`;
+  const boxW = ctx.measureText("000").width + 14;
+  const boxH = boxFont + 5;
   ctx.strokeStyle = COLOR_WHITE;
   ctx.lineWidth = 1;
-  ctx.fillStyle = "#000";
-  ctx.fillRect(cx - boxW / 2, 2, boxW, boxH);
   ctx.strokeRect(cx - boxW / 2, 2, boxW, boxH);
   ctx.fillStyle = COLOR_WHITE;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(hdgText, cx, 2 + boxH / 2);
+  ctx.fillText(hdgText, cx, 3 + boxH / 2);
 
-  // テープ目盛り
-  const pxPerDeg = Math.max(1.0, w / 100);
-  const visibleHalf = Math.min(60, (w / 2) / pxPerDeg);
-
-  // 中央カーソル
-  ctx.strokeStyle = COLOR_WHITE;
-  ctx.beginPath();
-  ctx.moveTo(cx, tapeY);
-  ctx.lineTo(cx, tapeY + tapeH);
-  ctx.stroke();
-
-  ctx.font = `500 ${Math.max(10, h * 0.18)}px system-ui, -apple-system, Helvetica, Arial, sans-serif`;
-  ctx.textBaseline = "top";
-  for (let d = -Math.ceil(visibleHalf / 15) * 15; d <= visibleHalf; d += 15) {
-    const x = cx + d * pxPerDeg;
-    if (x < 2 || x > w - 2) continue;
-    const actual = ((Math.floor(hdg) + d) % 360 + 360) % 360;
-    const tickH = actual % 45 === 0 ? 10 : 5;
-    ctx.strokeStyle = COLOR_WHITE;
+  // 方位テープ。実際の方位を基準に目盛りを置き、進行方位に合わせて流す
+  const pxPerDeg = Math.max(1, w / 110);
+  const half = w / 2 / pxPerDeg;
+  const base = h - 3;
+  const labelFont = Math.max(10, h * 0.2);
+  ctx.textBaseline = "bottom";
+  for (let d = Math.ceil((hdg - half) / 5) * 5; d <= hdg + half; d += 5) {
+    const x = cx + (d - hdg) * pxPerDeg;
+    const deg = ((d % 360) + 360) % 360;
+    const label = COMPASS_LABELS[deg];
+    const major = deg % 15 === 0;
+    ctx.strokeStyle = label ? COLOR_WHITE : major ? "#999" : "#555";
+    ctx.lineWidth = label ? 2 : 1;
     ctx.beginPath();
-    ctx.moveTo(x, tapeY + tapeH - tickH);
-    ctx.lineTo(x, tapeY + tapeH);
+    ctx.moveTo(x, base - (label ? 9 : major ? 7 : 4));
+    ctx.lineTo(x, base);
     ctx.stroke();
-
-    if (actual % 45 === 0) {
-      const labels = {
-        0: "N", 45: "NE", 90: "E", 135: "SE",
-        180: "S", 225: "SW", 270: "W", 315: "NW",
-      };
-      const label = labels[actual];
-      if (label) {
-        ctx.fillStyle = COLOR_WHITE;
-        ctx.fillText(label, x, tapeY + 2);
-      }
-    } else if (actual % 60 === 0) {
+    if (label) {
+      ctx.font = `600 ${labelFont}px ${FONT}`;
+      ctx.fillStyle = deg === 0 ? "#FF6B5E" : COLOR_WHITE;
+      ctx.fillText(label, x, base - 10);
+    } else if (deg % 30 === 0) {
+      ctx.font = `500 ${labelFont * 0.8}px ${FONT}`;
       ctx.fillStyle = COLOR_GRAY;
-      ctx.fillText(String(actual), x, tapeY + 2);
+      ctx.fillText(String(deg), x, base - 10);
     }
   }
 
-}
-
-// ---------- メイン Canvas (車体 + 風矢印) ----------
-
-export function drawMain(canvas, opts) {
-  const { ctx, w, h } = fitCanvas(canvas);
-  ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, w, h);
-
-  const cx = w / 2;
-  const cy = h / 2;
-  // 車体は領域の短辺の半分を最大長として収める
-  const carHeight = Math.min(h * 0.7, w * 0.6);
-  const carWidth = carHeight * 0.5; // 縦長の俯瞰
-
-  // 風矢印のスケールも領域に合わせる
-  const arrowLen = Math.min(w, h) * 0.42;
-
-  drawWindArrow(ctx, cx, cy, opts.windDir, opts.carHeading, opts.windColor, arrowLen);
-  drawCar(ctx, cx, cy, carWidth, carHeight);
-}
-
-function drawCar(ctx, cx, cy, carW, carH) {
-  const c = COLOR_WHITE;
-  const halfW = carW / 2;
-  const halfH = carH / 2;
-
-  // 車体外形
-  ctx.strokeStyle = c;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(cx - halfW, cy - halfH, carW, carH);
-
-  // ボンネット (前方 1/3 あたりのライン)
-  const bonnetY = cy - halfH + carH * 0.18;
+  // 中央カーソル（ボックス下端の三角。文字に重ねない）
+  ctx.fillStyle = "#FF6600";
   ctx.beginPath();
-  ctx.moveTo(cx - halfW, bonnetY);
-  ctx.lineTo(cx + halfW, bonnetY);
-  ctx.stroke();
-
-  // フロントグリル (縦線 3 本)
-  ctx.beginPath();
-  for (let i = -1; i <= 1; i++) {
-    const x = cx + i * (carW * 0.18);
-    ctx.moveTo(x, cy - halfH);
-    ctx.lineTo(x, cy - halfH + carH * 0.08);
-  }
-  ctx.stroke();
-
-  // リアバンパー
-  const rearY = cy + halfH - carH * 0.11;
-  ctx.beginPath();
-  ctx.moveTo(cx - halfW, rearY);
-  ctx.lineTo(cx + halfW, rearY);
-  ctx.stroke();
-
-  // タイヤ 4 本
-  const tireW = carW * 0.22;
-  const tireH = carH * 0.22;
-  const tireXOff = halfW + tireW * 0.4;
-  const tireYFront = cy - halfH + carH * 0.08;
-  const tireYRear = cy + halfH - carH * 0.08 - tireH;
-  for (const [tx, ty] of [
-    [cx - tireXOff, tireYFront],
-    [cx + tireXOff - tireW, tireYFront],
-    [cx - tireXOff, tireYRear],
-    [cx + tireXOff - tireW, tireYRear],
-  ]) {
-    ctx.fillStyle = "#000";
-    ctx.fillRect(tx, ty, tireW, tireH);
-    ctx.strokeStyle = c;
-    ctx.strokeRect(tx, ty, tireW, tireH);
-  }
-
-  // 前方インジケーター (車体上部の三角)
-  const tipY = cy - halfH - carH * 0.16;
-  const baseY = cy - halfH - carH * 0.05;
-  const indHalf = carW * 0.12;
-  ctx.fillStyle = c;
-  ctx.beginPath();
-  ctx.moveTo(cx, tipY);
-  ctx.lineTo(cx - indHalf, baseY);
-  ctx.lineTo(cx + indHalf, baseY);
+  ctx.moveTo(cx, boxH + 8);
+  ctx.lineTo(cx - 5, boxH + 2);
+  ctx.lineTo(cx + 5, boxH + 2);
   ctx.closePath();
   ctx.fill();
 }
 
 // ---------- ロール / ピッチ ゲージ ----------
-
-// 車載傾斜計風の半円ゲージ。
-// opts: { label, range, l1, l2, axis ('horizontal' | 'vertical') }
-//   axis='horizontal' (ロール用): 半円が上向き、左 -range / 右 +range
-//   axis='vertical'   (ピッチ用): 半円が左向き、下 -range / 上 +range
-export function drawGauge(canvas, value, opts) {
+//
+// デジタルクリノメーター風の円形ゲージ。左右のアークに ±range° の目盛りを置き、
+// 内側に、傾きに応じて回転する車体と基準線（地面）を描く。
+// opts: { label, range, l1, l2, viewType: 'roll' | 'pitch' }
+export function drawClinoGauge(canvas, value, opts) {
   const { ctx, w, h } = fitCanvas(canvas);
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, w, h);
 
-  const range = opts.range;
-  const L1 = opts.l1;
-  const L2 = opts.l2;
-  const axis = opts.axis || "horizontal";
+  const { range, l1, l2, viewType } = opts;
+  const val = value || 0;
+  const valColor = alarmColor(val, l1, l2);
+  // 画面上の回転角（時計回りが正）。側面図は右が前なので、
+  // ピッチ + (のぼり) で前が上がるように符号を反転する
+  const drawDeg = viewType === "pitch" ? -val : val;
 
-  // ゲージ配置
-  const margin = Math.min(w, h) * 0.08;
-  const labelHeight = Math.max(16, h * 0.1);
-  const valueHeight = Math.max(28, h * 0.22);
+  // ゲージ中心・半径
+  const labelH = Math.max(13, h * 0.08);
+  const numH = Math.max(18, h * 0.14);
+  const top = labelH + numH + 4;
+  const radius = Math.min(w / 2 - 5, (h - top) / 2 - 4);
+  const cx = w / 2;
+  const cy = top + (h - top) / 2;
 
-  const arcArea = {
-    x: margin,
-    y: labelHeight,
-    w: w - margin * 2,
-    h: h - labelHeight - valueHeight,
+  // 外周リング
+  ctx.lineCap = "butt";
+  ctx.strokeStyle = "#333";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 左右のアーク。side = 1 が右 (3時中心)、-1 が左 (9時中心)
+  const onArc = (side, deg, r) => {
+    const a = (deg * Math.PI) / 180;
+    return [cx + side * r * Math.cos(a), cy + r * Math.sin(a)];
   };
-  const arcRadius =
-    axis === "horizontal"
-      ? Math.min(arcArea.w / 2, arcArea.h * 0.95) * 0.95
-      : Math.min(arcArea.h / 2, arcArea.w * 0.95) * 0.95;
-  const arcInner = arcRadius * 0.65;
-  const cx =
-    axis === "horizontal" ? w / 2 : arcArea.x + arcRadius * 0.55;
-  const cy =
-    axis === "horizontal"
-      ? arcArea.y + arcArea.h - arcRadius * 0.1
-      : arcArea.y + arcArea.h / 2;
+  const strokeArc = (side, from, to, r) => {
+    const a = (from * Math.PI) / 180;
+    const b = (to * Math.PI) / 180;
+    ctx.beginPath();
+    if (side > 0) ctx.arc(cx, cy, r, a, b);
+    else ctx.arc(cx, cy, r, Math.PI - b, Math.PI - a);
+    ctx.stroke();
+  };
 
-  function angleFor(deg) {
-    const t = (deg + range) / (2 * range); // 0..1
-    if (axis === "horizontal") {
-      // 半円: -π (左) → -π/2 (上) → 0 (右)
-      return -Math.PI + t * Math.PI;
-    } else {
-      // 半円: π/2 (下) → 0 (右) → -π/2 (上)
-      return Math.PI / 2 - t * Math.PI;
+  const tickFont = Math.max(10, radius * 0.115);
+  ctx.font = `600 ${tickFont}px ${FONT}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  for (const side of [-1, 1]) {
+    // 注意 (黄) / 警告 (赤) の範囲
+    ctx.lineWidth = Math.max(2.5, radius * 0.035);
+    for (const sign of [-1, 1]) {
+      const zone = (from, to, color) => {
+        ctx.strokeStyle = color;
+        strokeArc(side, Math.min(sign * from, sign * to), Math.max(sign * from, sign * to), radius * 0.965);
+      };
+      zone(l1, l2, "#B8930A");
+      zone(l2, range, "#C23B3B");
+    }
+
+    for (let d = -range; d <= range; d += 5) {
+      const long = d % 10 === 0;
+      ctx.strokeStyle = long ? "#E8843C" : "#8A5028";
+      ctx.lineWidth = long ? 2 : 1.2;
+      ctx.beginPath();
+      ctx.moveTo(...onArc(side, d, radius * (long ? 0.81 : 0.86)));
+      ctx.lineTo(...onArc(side, d, radius * 0.93));
+      ctx.stroke();
+      if (long) {
+        ctx.fillStyle = "#C08050";
+        ctx.fillText(String(Math.abs(d)), ...onArc(side, d, radius * 0.71));
+      }
     }
   }
 
-  // 色ゾーン
-  const zones = [
-    { start: -range, end: -L2, color: "#aa3030" },
-    { start: -L2, end: -L1, color: "#aaaa30" },
-    { start: -L1, end: L1, color: "#308a30" },
-    { start: L1, end: L2, color: "#aaaa30" },
-    { start: L2, end: range, color: "#aa3030" },
-  ];
+  // 傾きに応じて回転する基準線（地面）と車体
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate((drawDeg * Math.PI) / 180);
 
-  for (const z of zones) {
-    if (z.start >= z.end) continue;
-    const a1 = angleFor(z.start);
-    const a2 = angleFor(z.end);
-    const cw = a2 < a1; // 描画方向
-    ctx.fillStyle = z.color;
+  const lineHalf = radius * 0.6;
+  // 最大まで傾けても、車体が目盛りの数字に重ならない位置と大きさにする
+  const groundY = radius * (viewType === "pitch" ? 0.2 : 0.25);
+  ctx.strokeStyle = "#FF6600";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-lineHalf, groundY);
+  ctx.lineTo(lineHalf, groundY);
+  ctx.stroke();
+
+  if (viewType === "pitch") {
+    drawCarSide(ctx, 0, groundY, (radius * 1.06) / 3890);
+  } else {
+    drawCarRear(ctx, 0, groundY, (radius * 0.66) / 1645);
+  }
+  ctx.restore();
+
+  // 現在角の指針（左右のアーク上）
+  const clamped = Math.max(-range, Math.min(range, drawDeg));
+  ctx.fillStyle = valColor;
+  for (const side of [-1, 1]) {
+    // 左は点対称の位置を指す（基準線の両端に対応）
+    const deg = side * clamped;
+    const half = 3.2;
     ctx.beginPath();
-    ctx.arc(cx, cy, arcRadius, Math.min(a1, a2), Math.max(a1, a2), false);
-    ctx.arc(cx, cy, arcInner, Math.max(a1, a2), Math.min(a1, a2), true);
+    ctx.moveTo(...onArc(side, deg, radius * 0.8));
+    ctx.lineTo(...onArc(side, deg - half, radius * 0.985));
+    ctx.lineTo(...onArc(side, deg + half, radius * 0.985));
     ctx.closePath();
     ctx.fill();
   }
 
-  // 目盛り (10° 刻み)
-  ctx.strokeStyle = "#fff";
-  ctx.lineWidth = 1;
-  for (let d = -range; d <= range; d += 5) {
-    const a = angleFor(d);
-    const long = d % 10 === 0;
-    const r1 = arcRadius * 1.0;
-    const r2 = arcRadius + (long ? 7 : 3);
-    ctx.beginPath();
-    ctx.moveTo(cx + r1 * Math.cos(a), cy + r1 * Math.sin(a));
-    ctx.lineTo(cx + r2 * Math.cos(a), cy + r2 * Math.sin(a));
-    ctx.stroke();
-  }
-
-  // 目盛りラベル (角の値)
-  ctx.font = `500 ${Math.max(9, h * 0.06)}px system-ui, -apple-system, Helvetica, Arial, sans-serif`;
-  ctx.fillStyle = "#888";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  for (const d of [-range, -range / 2, 0, range / 2, range]) {
-    const a = angleFor(d);
-    const r = arcRadius + 18;
-    ctx.fillText(String(d), cx + r * Math.cos(a), cy + r * Math.sin(a));
-  }
-
-  // 針
-  const clamped = Math.max(-range, Math.min(range, value || 0));
-  const needleA = angleFor(clamped);
-  const valColor = alarmColor(value || 0, L1, L2);
-  ctx.strokeStyle = valColor;
-  ctx.lineWidth = 4;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(
-    cx + arcRadius * 1.05 * Math.cos(needleA),
-    cy + arcRadius * 1.05 * Math.sin(needleA),
-  );
-  ctx.stroke();
-  // 中央ハブ
-  ctx.fillStyle = "#fff";
-  ctx.beginPath();
-  ctx.arc(cx, cy, Math.max(3, arcRadius * 0.05), 0, Math.PI * 2);
-  ctx.fill();
-
-  // 上部ラベル
-  ctx.font = `600 ${Math.max(11, h * 0.09)}px system-ui, -apple-system, Helvetica, Arial, sans-serif`;
-  ctx.fillStyle = "#888";
+  // ラベル（上端）と数値
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  ctx.fillText(opts.label, w / 2, 4);
-
-  // 下部 数値
-  const numFontSize = Math.max(22, h * 0.17);
-  ctx.font = `700 ${numFontSize}px system-ui, -apple-system, Helvetica, Arial, sans-serif`;
+  ctx.font = `600 ${labelH * 0.75}px ${FONT}`;
+  ctx.fillStyle = "#888";
+  ctx.fillText(opts.label, cx, 4);
+  ctx.font = `700 ${numH}px ${FONT}`;
   ctx.fillStyle = valColor;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "bottom";
-  const sign = value > 0 ? "+" : value < 0 ? "" : " ";
-  const valText = `${sign}${Math.round(value || 0)}°`;
-  ctx.fillText(valText, w / 2, h - 4);
-
-  // アラームレベル表示 (右下)
-  const lvl = alarmLevel(value || 0, L1, L2);
-  if (lvl > 0) {
-    ctx.font = `600 ${Math.max(10, h * 0.07)}px system-ui, -apple-system, Helvetica, Arial, sans-serif`;
-    ctx.fillStyle = valColor;
-    ctx.textAlign = "right";
-    ctx.textBaseline = "bottom";
-    ctx.fillText(`L${lvl}`, w - 6, h - numFontSize - 8);
-  }
+  ctx.fillText(`${Math.round(val) || 0}°`, cx, labelH + 1);
 }
 
-// ---------- ピッチ縦バー (車体の上下傾斜を直感的に表す) ----------
+// ---------- 5ドアSUV の車体 ----------
 //
-// 縦に並んだ色帯バーで、針 (左右の三角) が現在のピッチ値を指す。
-// 同時に小さな車体の側面シルエットを描いて、車が上下にどれだけ
-// 傾いているかをコックピットインジケーター風に視覚化する。
-export function drawPitchGauge(canvas, value, opts) {
-  const { ctx, w, h } = fitCanvas(canvas);
-  ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, w, h);
+// 実寸 (mm) で座標を持ち、scale (px/mm) を掛けて描く。
+// 全長 3890 (スペアタイヤ込み) / 全幅 1645 / 全高 1725 / ホイールベース 2590。
+// 各部の位置は実車の写真から測った比率に合わせている
 
-  const range = opts.range; // 40
-  const L1 = opts.l1;
-  const L2 = opts.l2;
+const ROOF_BOX = true; // ルーフボックスとベースキャリアを描くか
+const BODY_LINE = "#D8D8D8";
+const BODY_FILL = "#7E868C";
+const GLASS_FILL = "#24313A";
+const TRIM = { fill: "#1D1F22", stroke: "#8A9096", width: 1 }; // 黒い樹脂部品と屋根
+const TIRE = { fill: "#0A0A0A", stroke: "#8A9096", width: 1 };
+const LAMP = { fill: "#D23A3A", stroke: null };
 
-  const labelH = Math.max(14, h * 0.09);
-  const valueH = Math.max(24, h * 0.18);
-  const padTop = labelH + Math.max(6, h * 0.04);
-  const padBottom = valueH + Math.max(6, h * 0.04);
-
-  // バーは画面中央やや右寄り、左側に車体シルエットを描く
-  const barW = Math.max(18, w * 0.16);
-  const barLeft = w * 0.62;
-  const barTop = padTop;
-  const barBottom = h - padBottom;
-  const barH = barBottom - barTop;
-
-  const valueToY = (v) => barBottom - ((v + range) / (2 * range)) * barH;
-
-  // 色ゾーン (上=正のピッチ=車体前方が上=「のぼり」)
-  const zones = [
-    { from: range, to: L2, color: "#aa3030" },
-    { from: L2, to: L1, color: "#aaaa30" },
-    { from: L1, to: -L1, color: "#308a30" },
-    { from: -L1, to: -L2, color: "#aaaa30" },
-    { from: -L2, to: -range, color: "#aa3030" },
-  ];
-  for (const z of zones) {
-    const yTop = valueToY(Math.max(z.from, z.to));
-    const yBot = valueToY(Math.min(z.from, z.to));
-    ctx.fillStyle = z.color;
-    ctx.fillRect(barLeft, yTop, barW, yBot - yTop);
-  }
-
-  // 0° 中央線（強調）
-  const zeroY = valueToY(0);
-  ctx.strokeStyle = "#fff";
-  ctx.lineWidth = 1.5;
+// 原点からの mm 座標で多角形を描く。y は上向きを正とする
+function polygon(ctx, ox, oy, s, points, { fill, stroke = BODY_LINE, width = 1.3 } = {}) {
   ctx.beginPath();
-  ctx.moveTo(barLeft - 4, zeroY);
-  ctx.lineTo(barLeft + barW + 4, zeroY);
-  ctx.stroke();
-
-  // 目盛り（5° 刻み、10° は長め）
-  ctx.lineWidth = 1;
-  for (let v = -range; v <= range; v += 5) {
-    if (v === 0) continue;
-    const y = valueToY(v);
-    const long = v % 10 === 0;
-    ctx.beginPath();
-    ctx.moveTo(barLeft - (long ? 4 : 2), y);
-    ctx.lineTo(barLeft, y);
-    ctx.moveTo(barLeft + barW, y);
-    ctx.lineTo(barLeft + barW + (long ? 4 : 2), y);
+  points.forEach(([x, y], i) => {
+    if (i === 0) ctx.moveTo(ox + x * s, oy - y * s);
+    else ctx.lineTo(ox + x * s, oy - y * s);
+  });
+  ctx.closePath();
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width;
+    ctx.lineJoin = "round";
     ctx.stroke();
   }
+}
 
-  // 目盛りラベル (右側)
-  const tickFont = Math.max(9, h * 0.05);
-  ctx.font = `500 ${tickFont}px system-ui, -apple-system, Helvetica, Arial, sans-serif`;
-  ctx.fillStyle = "#888";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  for (const v of [range, range / 2, 0, -range / 2, -range]) {
-    const sign = v > 0 ? "+" : "";
-    ctx.fillText(`${sign}${v}`, barLeft + barW + 8, valueToY(v));
+// 角を c だけ落とした矩形。c = 0 なら普通の矩形
+function box(x1, y1, x2, y2, c = 0) {
+  if (!c) return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]];
+  return [
+    [x1 + c, y1], [x2 - c, y1], [x2, y1 + c], [x2, y2 - c],
+    [x2 - c, y2], [x1 + c, y2], [x1, y2 - c], [x1, y1 + c],
+  ];
+}
+
+function disc(ctx, x, y, r, { fill, stroke = BODY_LINE, width = 1.3 } = {}) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
   }
-
-  // 針 (バー左右に三角でピンチ)
-  const clamped = Math.max(-range, Math.min(range, value || 0));
-  const indY = valueToY(clamped);
-  const valColor = alarmColor(value || 0, L1, L2);
-  const arrowSize = Math.min(barW * 0.65, 14);
-
-  ctx.fillStyle = valColor;
-  // 左から右向きの三角
-  ctx.beginPath();
-  ctx.moveTo(barLeft - 4 - arrowSize, indY - arrowSize * 0.6);
-  ctx.lineTo(barLeft - 4 - arrowSize, indY + arrowSize * 0.6);
-  ctx.lineTo(barLeft - 4, indY);
-  ctx.closePath();
-  ctx.fill();
-  // 右から左向きの三角
-  ctx.beginPath();
-  ctx.moveTo(barLeft + barW + 4 + arrowSize, indY - arrowSize * 0.6);
-  ctx.lineTo(barLeft + barW + 4 + arrowSize, indY + arrowSize * 0.6);
-  ctx.lineTo(barLeft + barW + 4, indY);
-  ctx.closePath();
-  ctx.fill();
-
-  // 左側に車体側面シルエット (ピッチに合わせて回転)
-  const carCx = w * 0.28;
-  const carCy = (barTop + barBottom) / 2;
-  const carW = Math.min(w * 0.4, barH * 0.7);
-  const carH = carW * 0.4;
-  drawCarSideView(ctx, carCx, carCy, carW, carH, value || 0, valColor);
-
-  // 上部ラベル
-  const labelFont = Math.max(11, h * 0.09);
-  ctx.font = `600 ${labelFont}px system-ui, -apple-system, Helvetica, Arial, sans-serif`;
-  ctx.fillStyle = "#888";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  ctx.fillText(opts.label, w / 2, 4);
-
-  // 下部 数値
-  const numFontSize = Math.max(22, h * 0.17);
-  ctx.font = `700 ${numFontSize}px system-ui, -apple-system, Helvetica, Arial, sans-serif`;
-  ctx.fillStyle = valColor;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "bottom";
-  const sign = value > 0 ? "+" : value < 0 ? "" : " ";
-  ctx.fillText(`${sign}${Math.round(value || 0)}°`, w / 2, h - 4);
-
-  // アラームレベル (右下)
-  const lvl = alarmLevel(value || 0, L1, L2);
-  if (lvl > 0) {
-    ctx.font = `600 ${Math.max(10, h * 0.07)}px system-ui, -apple-system, Helvetica, Arial, sans-serif`;
-    ctx.fillStyle = valColor;
-    ctx.textAlign = "right";
-    ctx.textBaseline = "bottom";
-    ctx.fillText(`L${lvl}`, w - 6, h - numFontSize - 8);
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width;
+    ctx.stroke();
   }
 }
 
-function drawCarSideView(ctx, cx, cy, w, h, pitchDeg, color) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  // 正のピッチ = 前方が上 = 反時計回り (Canvas は y 下が正なので負の角度)
-  ctx.rotate((-pitchDeg * Math.PI) / 180);
+// 側面図（右が前）。(ox, oy) は車体中央の接地点
+function drawCarSide(ctx, ox, oy, s) {
+  const p = (pts, o) => polygon(ctx, ox, oy, s, pts, o);
+  const glass = { fill: GLASS_FILL, stroke: "#111", width: 1 };
 
-  const halfW = w / 2;
-  const halfH = h / 2;
-  const wheelR = halfH * 0.5;
-
-  // 車体ボディ (簡略化された側面シルエット)
-  ctx.strokeStyle = color || "#fff";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  // 左下 (リア下) → 左上 (リア上) → ルーフ手前 → ルーフ奥 → ボンネット → フロント先端下 → 右下
-  ctx.moveTo(-halfW, halfH);
-  ctx.lineTo(-halfW, -halfH * 0.2);
-  ctx.lineTo(-halfW * 0.5, -halfH);
-  ctx.lineTo(halfW * 0.4, -halfH);
-  ctx.lineTo(halfW, -halfH * 0.4);
-  ctx.lineTo(halfW, halfH);
-  ctx.closePath();
-  ctx.stroke();
-
-  // 車輪 2 つ
-  ctx.beginPath();
-  ctx.arc(-halfW * 0.55, halfH, wheelR, 0, Math.PI * 2);
-  ctx.moveTo(halfW * 0.6 + wheelR, halfH);
-  ctx.arc(halfW * 0.6, halfH, wheelR, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.restore();
-
-  // 参考の地平線（破線、回転しない）
-  ctx.save();
-  ctx.strokeStyle = "#444";
+  if (ROOF_BOX) {
+    for (const x of [-355, -1095]) p(box(x - 60, 1700, x + 60, 1800), TRIM);
+    p([[-1550, 1780], [240, 1780], [296, 1880], [-1603, 1880]], TRIM);
+    p([[-1585, 1880], [278, 1880], [250, 1980], [175, 2060], [-1480, 2060], [-1560, 1980]], TRIM);
+  }
+  // スペアタイヤ
+  p(box(-1955, 640, -1780, 1330, 40), TIRE);
+  // 車体
+  p([
+    [-1775, 420], [-1775, 1100], [-1740, 1690], [500, 1690], [860, 1210],
+    [1790, 1110], [1845, 1040], [1845, 420],
+  ], { fill: BODY_FILL });
+  // 黒い屋根
+  p([[-1740, 1660], [-1725, 1725], [450, 1730], [530, 1660]], TRIM);
+  // 窓（後ろから クォーター / 後席 / 前席）
+  p(box(-1610, 1190, -1340, 1580, 50), glass);
+  p(box(-1156, 1190, -486, 1580, 40), glass);
+  p([[-282, 1190], [-282, 1580], [400, 1580], [560, 1330], [560, 1190]], glass);
+  // ドアの分割線
+  ctx.strokeStyle = "#3A3F43";
   ctx.lineWidth = 1;
-  ctx.setLineDash([3, 4]);
   ctx.beginPath();
-  ctx.moveTo(cx - w * 0.7, cy + h * 0.7);
-  ctx.lineTo(cx + w * 0.7, cy + h * 0.7);
+  for (const [x, top] of [[-1255, 1640], [-387, 1640], [703, 1190]]) {
+    ctx.moveTo(ox + x * s, oy - top * s);
+    ctx.lineTo(ox + x * s, oy - 440 * s);
+  }
   ctx.stroke();
-  ctx.restore();
+  // サイドシル、前後バンパー、グリル、ドアミラー
+  p(box(-900, 340, 820, 440), TRIM);
+  p([[1600, 420], [1600, 720], [1945, 720], [1945, 520], [1870, 400]], TRIM);
+  p(box(-1860, 400, -1600, 670), TRIM);
+  p(box(1755, 770, 1850, 1030), TRIM);
+  p(box(400, 1090, 590, 1290, 40), TRIM);
+  // オーバーフェンダー、タイヤ、ホイール
+  for (const x of [-1335, 1255]) {
+    p([
+      [x - 480, 430], [x - 410, 740], [x - 270, 905],
+      [x + 270, 905], [x + 410, 740], [x + 480, 430],
+    ], TRIM);
+    const cx = ox + x * s;
+    const cy = oy - 350 * s;
+    disc(ctx, cx, cy, 350 * s, TIRE);
+    disc(ctx, cx, cy, 215 * s, { fill: "#4A4F54", stroke: BODY_LINE, width: 1 });
+    ctx.strokeStyle = "#0A0A0A";
+    ctx.lineWidth = Math.max(1, 45 * s);
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = (i * 2 * Math.PI) / 5 + Math.PI / 2;
+      ctx.moveTo(cx + 80 * s * Math.cos(a), cy + 80 * s * Math.sin(a));
+      ctx.lineTo(cx + 195 * s * Math.cos(a), cy + 195 * s * Math.sin(a));
+    }
+    ctx.stroke();
+  }
 }
 
-function alarmLevel(value, L1, L2) {
-  const v = Math.abs(value);
-  if (v >= L2) return 2;
-  if (v >= L1) return 1;
-  return 0;
+// 後面図。(ox, oy) は左右中央の接地点
+function drawCarRear(ctx, ox, oy, s) {
+  const p = (pts, o) => polygon(ctx, ox, oy, s, pts, o);
+  if (ROOF_BOX) {
+    p([[-630, 1795], [190, 1795], [223, 1880], [-667, 1880]], TRIM);
+    p([[-650, 1880], [206, 1880], [190, 1980], [121, 2070], [-565, 2070], [-634, 1980]], TRIM);
+    p(box(-710, 1755, 710, 1795), TRIM);
+  }
+  // タイヤ
+  p(box(-805, 0, -590, 520, 30), TIRE);
+  p(box(590, 0, 805, 520, 30), TIRE);
+  // オーバーフェンダー
+  for (const m of [-1, 1]) {
+    p([[m * 700, 600], [m * 822, 600], [m * 822, 800], [m * 760, 905], [m * 700, 905]], TRIM);
+  }
+  // 車体と黒い屋根
+  p([[-735, 560], [-735, 1080], [-655, 1700], [655, 1700], [735, 1080], [735, 560]], { fill: BODY_FILL });
+  p([[-662, 1690], [-625, 1730], [625, 1730], [662, 1690]], TRIM);
+  // 後窓、ハイマウントランプ、右側のヒンジ
+  p(box(-570, 1190, 570, 1600, 60), { fill: GLASS_FILL, stroke: "#111", width: 1 });
+  p(box(-70, 1630, 70, 1665), LAMP);
+  p(box(590, 1195, 680, 1310), { ...TRIM, stroke: null });
+  p(box(600, 770, 690, 880), { ...TRIM, stroke: null });
+  // バンパーと横長のランプ
+  p(box(-822, 385, 822, 680, 50), TRIM);
+  p(box(-740, 455, -400, 575), LAMP);
+  p(box(400, 455, 740, 575), LAMP);
+  // スペアタイヤ
+  disc(ctx, ox, oy - 985 * s, 350 * s, TIRE);
+  disc(ctx, ox, oy - 985 * s, 225 * s, { fill: "#2B2E31", stroke: BODY_LINE, width: 1 });
 }
 
 function alarmColor(value, L1, L2) {
@@ -529,43 +397,4 @@ function alarmColor(value, L1, L2) {
   if (v < L1) return "#00FF88";
   if (v < L2) return "#FFCC00";
   return "#FF5050";
-}
-
-function drawWindArrow(ctx, cx, cy, windDir, carHeading, color, arrowLen) {
-  // 車体基準の相対角 (風が吹いてくる方向)
-  const rel = ((windDir - carHeading + 360) % 360) * Math.PI / 180;
-
-  const sx = cx + Math.sin(rel) * arrowLen;
-  const sy = cy - Math.cos(rel) * arrowLen;
-  const ex = cx - Math.sin(rel) * arrowLen;
-  const ey = cy + Math.cos(rel) * arrowLen;
-
-  // 太い線 (グロー風)
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 6;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(sx, sy);
-  ctx.lineTo(ex, ey);
-  ctx.stroke();
-
-  // 矢頭 (▲ 塗りつぶし)
-  const tipX = ex;
-  const tipY = ey;
-  const headLen = arrowLen * 0.25;
-  const wing = headLen * 0.5;
-  // 軸方向ベクトル: (sin(rel), -cos(rel)) ※ tipは「-sin, +cos」方向、軸戻りは逆向き
-  const baseX = tipX + Math.sin(rel) * headLen;
-  const baseY = tipY - Math.cos(rel) * headLen;
-  // 軸に垂直なベクトル
-  const perpX = Math.cos(rel) * wing;
-  const perpY = Math.sin(rel) * wing;
-
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(tipX, tipY);
-  ctx.lineTo(baseX + perpX, baseY + perpY);
-  ctx.lineTo(baseX - perpX, baseY - perpY);
-  ctx.closePath();
-  ctx.fill();
 }

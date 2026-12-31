@@ -1,10 +1,8 @@
-const APP_VERSION = "v1.0.0";
+const APP_VERSION = "v1.1.0";
 const SHELL_CACHE = `dwm-shell-${APP_VERSION}`;
-const FONTS_CSS_CACHE = `dwm-fonts-css-${APP_VERSION}`;
-const FONTS_CACHE = `dwm-fonts-${APP_VERSION}`;
 const WIND_CACHE = `dwm-wind-${APP_VERSION}`;
 const GEOCODE_CACHE = `dwm-geocode-${APP_VERSION}`;
-const ALL_CACHES = [SHELL_CACHE, FONTS_CSS_CACHE, FONTS_CACHE, WIND_CACHE, GEOCODE_CACHE];
+const ALL_CACHES = [SHELL_CACHE, WIND_CACHE, GEOCODE_CACHE];
 
 const SHELL_ASSETS = [
   "./",
@@ -12,7 +10,7 @@ const SHELL_ASSETS = [
   "./style.css",
   "./main.js",
   "./render.js",
-  "./render-pfd.js",
+  "./scene3d.js",
   "./sensors.js",
   "./api.js",
   "./prefectures.js",
@@ -60,14 +58,6 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(networkFirst(req, GEOCODE_CACHE));
     return;
   }
-  if (url.hostname === "fonts.googleapis.com") {
-    event.respondWith(staleWhileRevalidate(req, FONTS_CSS_CACHE));
-    return;
-  }
-  if (url.hostname === "fonts.gstatic.com") {
-    event.respondWith(cacheFirst(req, FONTS_CACHE));
-    return;
-  }
   if (url.origin === self.location.origin) {
     event.respondWith(cacheFirstWithNetworkFallback(req, SHELL_CACHE));
     return;
@@ -95,25 +85,11 @@ async function cacheFirstWithNetworkFallback(req, cacheName) {
   }
 }
 
-async function cacheFirst(req, cacheName) {
-  const cache = await caches.open(cacheName);
-  const hit = await cache.match(req);
-  if (hit) return hit;
-  const res = await fetch(req);
-  if (res && res.ok) cache.put(req, res.clone());
-  return res;
-}
-
-async function staleWhileRevalidate(req, cacheName) {
-  const cache = await caches.open(cacheName);
-  const hit = await cache.match(req);
-  const fetchPromise = fetch(req)
-    .then((res) => {
-      if (res && res.ok) cache.put(req, res.clone());
-      return res;
-    })
-    .catch(() => hit);
-  return hit || fetchPromise;
+// キャッシュから返したときに取得時刻がわかるよう、ヘッダーに記録する
+async function withFetchedAt(res) {
+  const headers = new Headers(res.headers);
+  headers.set("x-dwm-fetched-at", String(Date.now()));
+  return new Response(await res.blob(), { status: res.status, headers });
 }
 
 async function networkFirst(req, cacheName) {
@@ -123,7 +99,11 @@ async function networkFirst(req, cacheName) {
     const timer = setTimeout(() => ctrl.abort(), NETWORK_TIMEOUT_MS);
     const res = await fetch(req, { signal: ctrl.signal });
     clearTimeout(timer);
-    if (res && res.ok) cache.put(req, res.clone());
+    if (res && res.ok) {
+      withFetchedAt(res.clone())
+        .then((stamped) => cache.put(req, stamped))
+        .catch((err) => console.warn("cache put failed", err));
+    }
     return res;
   } catch (err) {
     const hit = await cache.match(req);

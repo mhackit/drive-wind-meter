@@ -10,9 +10,6 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=B612+Mono:wght@400;700&family=B612:wght@400;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="./style.css" />
     <title>DriveWindMeter</title>
   </head>
@@ -25,7 +22,8 @@
       </p>
       <ul class="splash-notice">
         <li>スマートフォンの GPS・加速度センサーの情報を取得します</li>
-        <li>取得した情報はサーバーへの送信・蓄積は一切行いません</li>
+        <li>風速と地名を調べるため、位置情報を外部サービス（Open-Meteo、OpenStreetMap）に送信します</li>
+        <li>このアプリの運営者が情報を収集・蓄積することはありません</li>
         <li>スマートフォンの設置状況によって表示精度に誤差が生じる場合があります。あらかじめご了承の上ご利用ください</li>
       </ul>
       <button id="start-btn" class="start-btn" type="button">開始</button>
@@ -36,12 +34,11 @@
       <p id="app-version" class="splash-hint" style="margin-top:1.5rem;color:#444;font-size:0.75rem;"></p>
     </div>
 
-    <!-- 画面右端のフローティングボタン群（PFD/Classic 両モードで表示） -->
+    <!-- 画面右端のフローティングボタン群 -->
     <div class="floating-buttons" id="floating-buttons" hidden>
       <button id="cal-btn" class="hud-btn" type="button" title="校正（水平＆前方）">⊕</button>
       <button id="refresh-btn" class="hud-btn" type="button" title="風・地名を再取得">↻</button>
       <button id="mode-btn" class="hud-btn" type="button" title="デバッグモード切替">P</button>
-      <button id="ui-btn" class="hud-btn" type="button" title="UIモード切替">✈</button>
     </div>
 
     <main id="app" class="app" hidden>
@@ -53,10 +50,17 @@
         <div class="m5-wind-bar">
           <span id="wind-dir" class="wind-dir">--</span>
           <span id="wind-spd" class="wind-spd">-- m/s</span>
-          <span id="altitude" class="altitude">ALT: -- m</span>
         </div>
         <div class="canvas-wrap">
           <canvas id="main-canvas"></canvas>
+          <div class="readout readout-left">
+            <span class="readout-label">SPEED</span>
+            <span><b id="speed">--</b> km/h</span>
+          </div>
+          <div class="readout readout-right">
+            <span class="readout-label">ALT</span>
+            <span><b id="altitude">--</b> m</span>
+          </div>
         </div>
         <div class="m5-info">
           <div id="location" class="location">--</div>
@@ -74,9 +78,6 @@
         <canvas id="pitch-canvas"></canvas>
       </section>
     </main>
-
-    <!-- PFD モードキャンバス -->
-    <canvas id="pfd-canvas" class="pfd-canvas" hidden></canvas>
 
     <script type="module" src="./main.js"></script>
   </body>

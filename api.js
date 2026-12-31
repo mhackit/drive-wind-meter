@@ -14,6 +14,8 @@ export async function fetchWind(lat, lon) {
   return {
     speed: current.wind_speed_10m / 3.6, // km/h → m/s
     direction: current.wind_direction_10m, // degrees, true north
+    // Service Worker がキャッシュから返した場合は、元の取得時刻が入る
+    fetchedAt: Number(res.headers.get("x-dwm-fetched-at")) || Date.now(),
   };
 }
 

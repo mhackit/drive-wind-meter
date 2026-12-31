@@ -1,4 +1,4 @@
-const APP_VERSION = "v1.0.0";
+const APP_VERSION = "v1.1.0";
 
 import { fetchWind, fetchLocationName, haversineMeters } from "./api.js";
 import {
@@ -13,23 +13,22 @@ import {
 } from "./sensors.js";
 import {
   drawHud,
-  drawMain,
-  drawGauge,
-  drawPitchGauge,
+  drawClinoGauge,
   fitCanvas,
   windColor,
   degToDir16,
 } from "./render.js";
-import { drawPFD } from "./render-pfd.js";
+import { drawWindScene, flowSpeed } from "./scene3d.js";
 
 // ---------- 設定 ----------
 
-const REFRESH_DRAW_MS = 500; // メイン描画
+const REFRESH_DRAW_MS = 167; // 計器の描画（約6FPS）
+const REFRESH_SCENE_MS = 30; // 風パネルの描画（約30FPS。流れをなめらかに見せる）
 const REFRESH_API_MS = 30 * 60 * 1000; // 30 分
-const MOVE_GEOCODE_THRESHOLD_M = 1000; // 1 km
-const MOVE_GEOCODE_DEBOUNCE_MS = 60_000; // 60 秒
+const MOVE_FETCH_THRESHOLD_M = 1000; // 1 km
+const AUTO_FETCH_MIN_INTERVAL_MS = 60_000; // 自動取得の最短間隔（失敗時の再試行も兼ねる）
 
-// ロール/ピッチの閾値（車載傾斜計の一般的な値）
+// ロール/ピッチの閾値
 const ROLL_RANGE = 40;
 const ROLL_L1 = 25;
 const ROLL_L2 = 35;
@@ -42,19 +41,22 @@ const PITCH_L2 = 30;
 const state = {
   started: false,
   debug: false,
-  uiMode: "classic", // "classic" | "pfd"
   pos: null,
+  gpsLive: false, // 起動後に GPS を受信したか（保存済みの位置と区別する）
   wind: null,
   windFetchedAt: 0,
   location: "--",
-  locationFetchedAt: 0,
   lastGeocodedPos: null,
-  lastGeocodeTriggerAt: 0,
+  lastFetchAttemptAt: 0,
+  fetchSeq: 0,
   watchId: null,
   stopOrientation: null,
   fusion: new HeadingFusion(),
   tilt: new TiltSensor(),
   lastDrawAt: 0,
+  lastSceneAt: 0,
+  shownWind: null, // 画面に出している風（デバッグ時は擬似値）
+  flowDistance: 0,
   carHeading: 0,
 };
 
@@ -73,10 +75,9 @@ const $floatingButtons = document.getElementById("floating-buttons");
 const $calBtn = document.getElementById("cal-btn");
 const $refreshBtn = document.getElementById("refresh-btn");
 const $modeBtn = document.getElementById("mode-btn");
-const $uiBtn = document.getElementById("ui-btn");
-const $pfdCanvas = document.getElementById("pfd-canvas");
 const $windDir = document.getElementById("wind-dir");
 const $windSpd = document.getElementById("wind-spd");
+const $speed = document.getElementById("speed");
 const $altitude = document.getElementById("altitude");
 const $location = document.getElementById("location");
 const $updated = document.getElementById("updated");
@@ -87,7 +88,6 @@ $startBtn.addEventListener("click", onStart);
 $calBtn.addEventListener("click", onManualCalibrate);
 $refreshBtn.addEventListener("click", onManualRefresh);
 $modeBtn.addEventListener("click", onToggleMode);
-$uiBtn.addEventListener("click", onToggleUiMode);
 
 window.addEventListener("orientationchange", scheduleResize);
 window.addEventListener("resize", scheduleResize);
@@ -106,9 +106,6 @@ function scheduleResize() {
     state.lastDrawAt = 0;
   });
 }
-
-// PFD キャンバスは CSS position:fixed で自動リサイズされるため
-// drawPFD 内で毎回 clientWidth/Height を読み直して対応
 
 setupWakeLockReacquire();
 
@@ -136,8 +133,9 @@ async function onStart() {
     state.watchId = startGeolocation(
       (pos) => {
         state.pos = pos;
+        state.gpsLive = true;
         state.fusion.updateGps({ heading: pos.heading, speed: pos.speed });
-        maybeTriggerMoveGeocode();
+        maybeTriggerMoveFetch();
       },
       (err) => {
         console.warn("Geolocation error", err);
@@ -175,7 +173,17 @@ function loop(now) {
     state.lastDrawAt = now;
   }
 
-  if (state.pos && Date.now() - state.windFetchedAt >= REFRESH_API_MS) {
+  if (now - state.lastSceneAt >= REFRESH_SCENE_MS) {
+    advanceFlow(Math.min(100, now - state.lastSceneAt));
+    drawScene();
+    state.lastSceneAt = now;
+  }
+
+  if (
+    state.pos &&
+    Date.now() - state.windFetchedAt >= REFRESH_API_MS &&
+    canAutoFetch()
+  ) {
     fetchAll();
   }
 
@@ -198,7 +206,7 @@ function wanderTilt() {
   return { roll: debugRoll, pitch: debugPitch };
 }
 function wanderWind() {
-  debugWind.speed = clamp(debugWind.speed + (Math.random() - 0.5) * 1.5, 0, 16);
+  debugWind.speed = clamp(debugWind.speed + (Math.random() - 0.5) * 1.5, 0, 20);
   debugWind.direction = (debugWind.direction + (Math.random() - 0.5) * 30 + 360) % 360;
   return { speed: debugWind.speed, direction: debugWind.direction };
 }
@@ -216,50 +224,28 @@ function clamp(v, lo, hi) {
 
 // ---------- 描画 ----------
 
-function redraw() {
-  if (state.uiMode === "pfd") {
-    redrawPfd();
-    return;
-  }
-  redrawClassic();
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+// 風の流れを dt ミリ秒ぶん進める。端末の「視差効果を減らす」設定では動かさない
+function advanceFlow(dt) {
+  if (!state.shownWind || reducedMotion.matches) return;
+  state.flowDistance += (flowSpeed(state.shownWind.speed) * dt) / 1000;
 }
 
-function redrawPfd() {
-  const wind = state.debug ? wanderWind() : state.wind;
-  let roll, pitch;
-  if (state.debug) {
-    const t = wanderTilt();
-    roll = t.roll;
-    pitch = t.pitch;
-  } else {
-    roll = state.tilt.getRoll();
-    pitch = state.tilt.getPitch();
-  }
-  const alt = state.debug
-    ? wanderAltitude()
-    : state.pos && state.pos.altitude != null
-      ? state.pos.altitude
-      : null;
-
-  const gpsSpeedKmh = state.debug
-    ? wanderSpeed()
-    : state.pos?.speed != null
-      ? state.pos.speed * 3.6
-      : null;
-
-  drawPFD($pfdCanvas, {
-    roll,
-    pitch,
+function drawScene() {
+  const wind = state.shownWind;
+  drawWindScene($mainCanvas, {
+    windDir: wind ? wind.direction : null,
+    windSpeed: wind ? wind.speed : 0,
+    windColor: wind ? windColor(wind.speed) : null,
     carHeading: state.carHeading,
-    wind,
-    altitude: alt,
-    gpsSpeedKmh,
-    locationName: state.location,
+    flowDistance: state.flowDistance,
   });
 }
 
-function redrawClassic() {
+function redraw() {
   const wind = state.debug ? wanderWind() : state.wind;
+  state.shownWind = wind;
   const color = wind ? windColor(wind.speed) : "#888";
 
   let roll, pitch;
@@ -274,25 +260,20 @@ function redrawClassic() {
 
   drawHud($hudCanvas, state.carHeading);
 
-  drawMain($mainCanvas, {
-    windDir: wind ? wind.direction : 0,
-    carHeading: state.carHeading,
-    windColor: color,
-  });
-
-  drawGauge($rollCanvas, roll, {
+  drawClinoGauge($rollCanvas, roll, {
     label: "ROLL",
     range: ROLL_RANGE,
     l1: ROLL_L1,
     l2: ROLL_L2,
-    axis: "horizontal",
+    viewType: "roll",
   });
 
-  drawPitchGauge($pitchCanvas, pitch, {
+  drawClinoGauge($pitchCanvas, pitch, {
     label: "PITCH",
     range: PITCH_RANGE,
     l1: PITCH_L1,
     l2: PITCH_L2,
+    viewType: "pitch",
   });
 
   if (wind) {
@@ -314,17 +295,19 @@ function redrawClassic() {
       ? state.pos.altitude
       : null;
   $altitude.textContent =
-    alt != null ? `ALT: ${Math.round(alt)} m` : "ALT: -- m";
+    alt != null ? String(Math.round(alt)) : "--";
+
+  // GPS 速度
+  const kmh = state.debug
+    ? wanderSpeed()
+    : state.gpsLive
+      ? Math.max(0, state.pos.speed) * 3.6
+      : null;
+  $speed.textContent = kmh != null ? String(Math.round(kmh)) : "--";
 
   $location.textContent = state.location;
 
-  const offlineSuffix = navigator.onLine ? "" : " (offline)";
-  if (state.windFetchedAt) {
-    const min = Math.floor((Date.now() - state.windFetchedAt) / 60_000);
-    $updated.textContent = `updated: ${min}min${offlineSuffix}`;
-  } else {
-    $updated.textContent = `updated: --${offlineSuffix}`;
-  }
+  $updated.textContent = windUpdatedText();
 }
 
 // ---------- API ----------
@@ -340,50 +323,59 @@ async function initialFetch() {
 async function fetchAll() {
   if (!state.pos) return;
   const { lat, lon } = state.pos;
-  state.windFetchedAt = Date.now();
-  try {
-    const [wind, location] = await Promise.allSettled([
-      fetchWind(lat, lon),
-      fetchLocationName(lat, lon),
-    ]);
-    if (wind.status === "fulfilled") {
-      state.wind = wind.value;
-    } else {
-      console.warn("wind fetch failed", wind.reason);
-    }
-    if (location.status === "fulfilled") {
-      state.location = location.value;
-      state.locationFetchedAt = Date.now();
-      state.lastGeocodedPos = { lat, lon };
-    } else {
-      console.warn("location fetch failed", location.reason);
-    }
-    redraw();
-  } catch (err) {
-    console.warn("fetchAll error", err);
+  const seq = ++state.fetchSeq;
+  state.lastFetchAttemptAt = Date.now();
+
+  const [wind, location] = await Promise.allSettled([
+    fetchWind(lat, lon),
+    fetchLocationName(lat, lon),
+  ]);
+  // 後から始めた取得があれば、古い位置の結果で上書きしない
+  if (seq !== state.fetchSeq) return;
+
+  if (wind.status === "fulfilled") {
+    state.wind = wind.value;
+    state.windFetchedAt = wind.value.fetchedAt;
+  } else {
+    console.warn("wind fetch failed", wind.reason);
   }
+  if (location.status === "fulfilled") {
+    state.location = location.value;
+    state.lastGeocodedPos = { lat, lon };
+  } else {
+    console.warn("location fetch failed", location.reason);
+  }
+  redraw();
 }
 
-function maybeTriggerMoveGeocode() {
-  if (!state.pos || !state.lastGeocodedPos) return;
+function canAutoFetch() {
+  return Date.now() - state.lastFetchAttemptAt >= AUTO_FETCH_MIN_INTERVAL_MS;
+}
+
+// 前回の取得地点から一定距離を移動したら、風と地名を取り直す
+// 地名をまだ取得できていない場合は、距離に関係なく再試行する
+function maybeTriggerMoveFetch() {
+  if (!state.pos || !canAutoFetch()) return;
+  if (!state.lastGeocodedPos) {
+    fetchAll();
+    return;
+  }
   const dist = haversineMeters(
     state.pos.lat,
     state.pos.lon,
     state.lastGeocodedPos.lat,
     state.lastGeocodedPos.lon,
   );
-  if (dist < MOVE_GEOCODE_THRESHOLD_M) return;
-  const now = Date.now();
-  if (now - state.lastGeocodeTriggerAt < MOVE_GEOCODE_DEBOUNCE_MS) return;
-  state.lastGeocodeTriggerAt = now;
-  fetchLocationName(state.pos.lat, state.pos.lon)
-    .then((name) => {
-      state.location = name;
-      state.locationFetchedAt = Date.now();
-      state.lastGeocodedPos = { lat: state.pos.lat, lon: state.pos.lon };
-      redraw();
-    })
-    .catch((err) => console.warn("move geocode failed", err));
+  if (dist >= MOVE_FETCH_THRESHOLD_M) fetchAll();
+}
+
+// 風情報の取得時刻を相対表記に変換
+function windUpdatedText() {
+  const suffix = navigator.onLine ? "" : " (offline)";
+  if (!state.windFetchedAt) return `updated: --${suffix}`;
+  const min = Math.floor((Date.now() - state.windFetchedAt) / 60_000);
+  const age = min < 1 ? "just now" : `${min}min ago`;
+  return `updated: ${age}${suffix}`;
 }
 
 // ---------- ボタン ----------
@@ -416,23 +408,10 @@ function onToggleMode() {
   redraw();
 }
 
-function onToggleUiMode() {
-  state.uiMode = state.uiMode === "classic" ? "pfd" : "classic";
-  const isPfd = state.uiMode === "pfd";
-  $app.hidden = isPfd;
-  $pfdCanvas.hidden = !isPfd;
-  $uiBtn.textContent = isPfd ? "CLR" : "✈";
-  $uiBtn.style.color = isPfd ? "#00FFFF" : "#FFFFFF";
-  $floatingButtons.hidden = false;
-  state.lastDrawAt = 0;
-  redraw();
-}
-
 function flashButton(btn, color) {
-  const orig = btn.style.background;
   btn.style.background = color;
   setTimeout(() => {
-    btn.style.background = orig;
+    btn.style.background = "";
   }, 250);
 }
 
@@ -485,9 +464,5 @@ function showUpdateAvailable(reg) {
   );
 }
 
-window.addEventListener("online", () => {
-  if (state.uiMode === "classic") redraw();
-});
-window.addEventListener("offline", () => {
-  if (state.uiMode === "classic") redraw();
-});
+window.addEventListener("online", redraw);
+window.addEventListener("offline", redraw);
