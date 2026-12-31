@@ -536,6 +536,9 @@ export function drawClinoGauge(canvas, value, opts) {
   const viewType = opts.viewType || "roll";
   const val = value || 0;
   const valColor = alarmColor(val, L1, L2);
+  // 画面上の回転角（時計回りが正）。側面図は右が前なので、
+  // ピッチ + (のぼり) で前が上がるように符号を反転する
+  const drawDeg = viewType === "pitch" ? -val : val;
 
   // ゲージ中心・半径
   const labelH = Math.max(13, h * 0.085);
@@ -607,7 +610,7 @@ export function drawClinoGauge(canvas, value, opts) {
   // ---- 内側シーン（傾きに応じて回転） ----
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate((val * Math.PI) / 180);
+  ctx.rotate((drawDeg * Math.PI) / 180);
 
   // 水平基準線（オレンジ）
   const lineHalf = radius * 0.88;
@@ -638,8 +641,8 @@ export function drawClinoGauge(canvas, value, opts) {
   ctx.restore();
 
   // ---- 角度インジケーター（右アーク上の三角） ----
-  // 基準線の右端が着く位置 = canvas angle val * π/180
-  const clamped = Math.max(-range, Math.min(range, val));
+  // 基準線の右端が着く位置 = canvas angle drawDeg * π/180
+  const clamped = Math.max(-range, Math.min(range, drawDeg));
   const indA = (clamped * Math.PI) / 180;
   const indTipX = cx + radius * Math.cos(indA);
   const indTipY = cy + radius * Math.sin(indA);
