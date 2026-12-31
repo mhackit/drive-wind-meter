@@ -244,19 +244,6 @@ body {
   white-space: nowrap;
 }
 
-/* ---------- PFD キャンバス ---------- */
-
-.pfd-canvas {
-  position: fixed;
-  top: env(safe-area-inset-top, 0px);
-  left: env(safe-area-inset-left, 0px);
-  width: calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
-  height: calc(100% - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
-  background: #1C1C1E;
-  /* ボタン群は上に重なる (z-index: 100) のでこのキャンバスは z-index 1 */
-  z-index: 1;
-}
-
 /* ---------- ゲージパネル（中央 / 右） ---------- */
 
 .gauge-panel {

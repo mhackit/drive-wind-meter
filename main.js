@@ -21,7 +21,6 @@ import {
   windColor,
   degToDir16,
 } from "./render.js";
-import { drawPFD } from "./render-pfd.js";
 
 // ---------- 設定 ----------
 
@@ -43,7 +42,6 @@ const PITCH_L2 = 30;
 const state = {
   started: false,
   debug: false,
-  uiMode: "classic", // "classic" | "pfd"
   pos: null,
   wind: null,
   windFetchedAt: 0,
@@ -74,8 +72,6 @@ const $floatingButtons = document.getElementById("floating-buttons");
 const $calBtn = document.getElementById("cal-btn");
 const $refreshBtn = document.getElementById("refresh-btn");
 const $modeBtn = document.getElementById("mode-btn");
-const $uiBtn = document.getElementById("ui-btn");
-const $pfdCanvas = document.getElementById("pfd-canvas");
 const $windDir = document.getElementById("wind-dir");
 const $windSpd = document.getElementById("wind-spd");
 const $altitude = document.getElementById("altitude");
@@ -88,7 +84,6 @@ $startBtn.addEventListener("click", onStart);
 $calBtn.addEventListener("click", onManualCalibrate);
 $refreshBtn.addEventListener("click", onManualRefresh);
 $modeBtn.addEventListener("click", onToggleMode);
-$uiBtn.addEventListener("click", onToggleUiMode);
 
 window.addEventListener("orientationchange", scheduleResize);
 window.addEventListener("resize", scheduleResize);
@@ -107,9 +102,6 @@ function scheduleResize() {
     state.lastDrawAt = 0;
   });
 }
-
-// PFD キャンバスは CSS position:fixed で自動リサイズされるため
-// drawPFD 内で毎回 clientWidth/Height を読み直して対応
 
 setupWakeLockReacquire();
 
@@ -192,7 +184,6 @@ let debugRoll = 0;
 let debugPitch = 0;
 let debugWind = { speed: 3, direction: 0 };
 let debugAlt = 50;
-let debugSpeed = 40;
 function wanderHeading() {
   debugHdg = (debugHdg + (Math.random() - 0.5) * 8 + 360) % 360;
   return debugHdg;
@@ -211,10 +202,6 @@ function wanderAltitude() {
   debugAlt = clamp(debugAlt + (Math.random() - 0.5) * 20, 0, 1500);
   return debugAlt;
 }
-function wanderSpeed() {
-  debugSpeed = clamp(debugSpeed + (Math.random() - 0.5) * 10, 0, 120);
-  return debugSpeed;
-}
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -222,48 +209,6 @@ function clamp(v, lo, hi) {
 // ---------- 描画 ----------
 
 function redraw() {
-  if (state.uiMode === "pfd") {
-    redrawPfd();
-    return;
-  }
-  redrawClassic();
-}
-
-function redrawPfd() {
-  const wind = state.debug ? wanderWind() : state.wind;
-  let roll, pitch;
-  if (state.debug) {
-    const t = wanderTilt();
-    roll = t.roll;
-    pitch = t.pitch;
-  } else {
-    roll = state.tilt.getRoll();
-    pitch = state.tilt.getPitch();
-  }
-  const alt = state.debug
-    ? wanderAltitude()
-    : state.pos && state.pos.altitude != null
-      ? state.pos.altitude
-      : null;
-
-  const gpsSpeedKmh = state.debug
-    ? wanderSpeed()
-    : state.pos?.speed != null
-      ? state.pos.speed * 3.6
-      : null;
-
-  drawPFD($pfdCanvas, {
-    roll,
-    pitch,
-    carHeading: state.carHeading,
-    wind,
-    altitude: alt,
-    gpsSpeedKmh,
-    locationName: state.location,
-  });
-}
-
-function redrawClassic() {
   const wind = state.debug ? wanderWind() : state.wind;
   const color = wind ? windColor(wind.speed) : "#888";
 
@@ -425,18 +370,6 @@ function onToggleMode() {
   redraw();
 }
 
-function onToggleUiMode() {
-  state.uiMode = state.uiMode === "classic" ? "pfd" : "classic";
-  const isPfd = state.uiMode === "pfd";
-  $app.hidden = isPfd;
-  $pfdCanvas.hidden = !isPfd;
-  $uiBtn.textContent = isPfd ? "CLR" : "✈";
-  $uiBtn.style.color = isPfd ? "#00FFFF" : "#FFFFFF";
-  $floatingButtons.hidden = false;
-  state.lastDrawAt = 0;
-  redraw();
-}
-
 function flashButton(btn, color) {
   const orig = btn.style.background;
   btn.style.background = color;
@@ -494,9 +427,5 @@ function showUpdateAvailable(reg) {
   );
 }
 
-window.addEventListener("online", () => {
-  if (state.uiMode === "classic") redraw();
-});
-window.addEventListener("offline", () => {
-  if (state.uiMode === "classic") redraw();
-});
+window.addEventListener("online", redraw);
+window.addEventListener("offline", redraw);
