@@ -14,8 +14,6 @@ import {
 import {
   drawHud,
   drawMain,
-  drawGauge,
-  drawPitchGauge,
   drawClinoGauge,
   fitCanvas,
   windColor,
@@ -43,6 +41,7 @@ const state = {
   started: false,
   debug: false,
   pos: null,
+  gpsLive: false, // 起動後に GPS を受信したか（保存済みの位置と区別する）
   wind: null,
   windFetchedAt: 0,
   location: "--",
@@ -74,6 +73,7 @@ const $refreshBtn = document.getElementById("refresh-btn");
 const $modeBtn = document.getElementById("mode-btn");
 const $windDir = document.getElementById("wind-dir");
 const $windSpd = document.getElementById("wind-spd");
+const $speed = document.getElementById("speed");
 const $altitude = document.getElementById("altitude");
 const $location = document.getElementById("location");
 const $updated = document.getElementById("updated");
@@ -129,6 +129,7 @@ async function onStart() {
     state.watchId = startGeolocation(
       (pos) => {
         state.pos = pos;
+        state.gpsLive = true;
         state.fusion.updateGps({ heading: pos.heading, speed: pos.speed });
         maybeTriggerMoveFetch();
       },
@@ -184,6 +185,7 @@ let debugRoll = 0;
 let debugPitch = 0;
 let debugWind = { speed: 3, direction: 0 };
 let debugAlt = 50;
+let debugSpeed = 40;
 function wanderHeading() {
   debugHdg = (debugHdg + (Math.random() - 0.5) * 8 + 360) % 360;
   return debugHdg;
@@ -201,6 +203,10 @@ function wanderWind() {
 function wanderAltitude() {
   debugAlt = clamp(debugAlt + (Math.random() - 0.5) * 20, 0, 1500);
   return debugAlt;
+}
+function wanderSpeed() {
+  debugSpeed = clamp(debugSpeed + (Math.random() - 0.5) * 10, 0, 120);
+  return debugSpeed;
 }
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -225,7 +231,7 @@ function redraw() {
   drawHud($hudCanvas, state.carHeading);
 
   drawMain($mainCanvas, {
-    windDir: wind ? wind.direction : 0,
+    windDir: wind ? wind.direction : null,
     carHeading: state.carHeading,
     windColor: color,
   });
@@ -265,7 +271,15 @@ function redraw() {
       ? state.pos.altitude
       : null;
   $altitude.textContent =
-    alt != null ? `ALT: ${Math.round(alt)} m` : "ALT: -- m";
+    alt != null ? String(Math.round(alt)) : "--";
+
+  // GPS 速度
+  const kmh = state.debug
+    ? wanderSpeed()
+    : state.gpsLive
+      ? Math.max(0, state.pos.speed) * 3.6
+      : null;
+  $speed.textContent = kmh != null ? String(Math.round(kmh)) : "--";
 
   $location.textContent = state.location;
 

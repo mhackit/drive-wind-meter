@@ -171,6 +171,7 @@ body {
 }
 
 .canvas-wrap {
+  position: relative;
   background: #000;
   border: 1px solid #222;
   border-radius: 6px;
@@ -204,18 +205,45 @@ body {
 }
 
 .wind-spd {
-  font-size: clamp(0.9rem, 2.6vw, 1.2rem);
-  font-weight: 500;
+  font-size: clamp(1.1rem, 3.4vw, 1.5rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
   color: #ccc;
   white-space: nowrap;
 }
 
-.altitude {
-  font-size: clamp(0.8rem, 2.2vw, 1rem);
-  font-weight: 500;
-  color: #88BBFF;
+/* 車体の図の左下・右下に重ねる速度と高度 */
+.readout {
+  position: absolute;
+  bottom: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  font-size: 0.7rem;
+  line-height: 1.15;
+  color: #aaa;
   white-space: nowrap;
-  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.readout b {
+  font-size: clamp(1rem, 2.6vmax, 1.5rem);
+  color: #fff;
+}
+
+.readout-label {
+  font-size: 0.6rem;
+  letter-spacing: 0.06em;
+  color: #888;
+}
+
+.readout-left {
+  left: 0.5rem;
+}
+
+.readout-right {
+  right: 0.5rem;
+  text-align: right;
 }
 
 .m5-info {
@@ -292,13 +320,10 @@ body {
     gap: 0.3rem;
   }
   .wind-dir {
-    font-size: 1.1rem;
+    font-size: 1.3rem;
   }
   .wind-spd {
-    font-size: 0.85rem;
-  }
-  .altitude {
-    font-size: 0.7rem;
+    font-size: 1.1rem;
   }
 }
 
